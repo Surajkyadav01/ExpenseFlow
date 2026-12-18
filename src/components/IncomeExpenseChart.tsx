@@ -128,8 +128,8 @@ export function IncomeExpenseChart({ data, currency }: IncomeExpenseChartProps) 
                   );
                 }}
               />
-              <Bar dataKey="income" name="Income" fill="#22C55E" radius={[6, 6, 0, 0]} maxBarSize={24} />
-              <Bar dataKey="expense" name="Expense" fill="#EF4444" radius={[6, 6, 0, 0]} maxBarSize={24} />
+              <Bar dataKey="income" name="Income" fill="#22C55E" radius={[6, 6, 0, 0]} maxBarSize={24} animationDuration={250} />
+              <Bar dataKey="expense" name="Expense" fill="#EF4444" radius={[6, 6, 0, 0]} maxBarSize={24} animationDuration={250} />
             </BarChart>
           ) : (
             <AreaChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
@@ -177,6 +177,7 @@ export function IncomeExpenseChart({ data, currency }: IncomeExpenseChartProps) 
                 fillOpacity={1}
                 fill="url(#expenseTrendGrad)"
                 activeDot={{ r: 5, fill: '#22C55E' }}
+                animationDuration={250}
               />
             </AreaChart>
           )}

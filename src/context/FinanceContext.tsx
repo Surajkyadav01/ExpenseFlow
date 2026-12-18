@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   financeService,
   getCurrentMonthKey,
@@ -9,6 +9,7 @@ import {
   AppNotification,
   Budget,
   ExpenseCategory,
+  RecurringRule,
   Transaction,
   UserProfile,
 } from '../types/finance';
@@ -32,13 +33,20 @@ interface FinanceContextValue {
   toasts: ToastMessage[];
   editingTransaction: Transaction | null;
   isTransactionModalOpen: boolean;
+  isReportModalOpen: boolean;
+  recurringRules: RecurringRule[];
   refreshData: () => Promise<void>;
   openAddTransactionModal: () => void;
   openEditTransactionModal: (transaction: Transaction) => void;
   closeTransactionModal: () => void;
+  openReportModal: () => void;
+  closeReportModal: () => void;
   addTransaction: (tx: Omit<Transaction, 'id'>) => Promise<boolean>;
   updateTransaction: (id: string, updates: Omit<Transaction, 'id'>) => Promise<boolean>;
   deleteTransaction: (id: string) => Promise<boolean>;
+  addRecurringRule: (rule: Omit<RecurringRule, 'id'>) => void;
+  toggleRecurringRule: (id: string) => void;
+  deleteRecurringRule: (id: string) => void;
   saveBudget: (
     category: ExpenseCategory,
     limit: number,
@@ -62,6 +70,68 @@ const EMPTY_PROFILE: UserProfile = {
   },
 };
 
+interface FinanceCachePayload {
+  month: string;
+  profile: UserProfile;
+  transactions: Transaction[];
+  budgets: Budget[];
+}
+
+function getFinanceCacheKey(userId: string): string {
+  return `expenseflow_data_cache_v1_${userId}`;
+}
+
+function readFinanceCache(userId: string): FinanceCachePayload | null {
+  try {
+    const raw = localStorage.getItem(getFinanceCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FinanceCachePayload>;
+    if (
+      !parsed ||
+      typeof parsed.month !== 'string' ||
+      !parsed.profile ||
+      !Array.isArray(parsed.transactions) ||
+      !Array.isArray(parsed.budgets)
+    ) {
+      return null;
+    }
+    return parsed as FinanceCachePayload;
+  } catch {
+    return null;
+  }
+}
+
+function writeFinanceCache(userId: string, payload: FinanceCachePayload): void {
+  try {
+    localStorage.setItem(getFinanceCacheKey(userId), JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getRecurringKey(userId: string): string {
+  return `expenseflow_recurring_v1_${userId}`;
+}
+
+function readRecurringRules(userId: string): RecurringRule[] {
+  try {
+    const raw = localStorage.getItem(getRecurringKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RecurringRule[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRecurringRules(userId: string, rules: RecurringRule[]): void {
+  try {
+    localStorage.setItem(getRecurringKey(userId), JSON.stringify(rules));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const FinanceContext = createContext<FinanceContextValue | undefined>(undefined);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
@@ -77,6 +147,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const appliedRecurringLockRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback(
     (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -95,27 +170,117 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const refreshData = useCallback(async () => {
     if (!user) {
+      hydratedUserIdRef.current = null;
       setTransactions([]);
       setBudgets([]);
       setProfile(EMPTY_PROFILE);
+      setRecurringRules([]);
       setDataError(null);
       setIsLoadingData(false);
       return;
     }
 
-    setIsLoadingData(true);
+    const currentMonth = getCurrentMonthKey();
+    setRecurringRules(readRecurringRules(user.id));
+    const cached = readFinanceCache(user.id);
+    const hasFreshMonthCache = Boolean(cached && cached.month === currentMonth);
+
+    if (hasFreshMonthCache && cached) {
+      setProfile(cached.profile);
+      setTransactions(cached.transactions);
+      setBudgets(cached.budgets);
+      hydratedUserIdRef.current = user.id;
+      setIsLoadingData(false);
+    } else {
+      setIsLoadingData(true);
+    }
+
     setDataError(null);
     try {
-      const currentMonth = getCurrentMonthKey();
       const [loadedProfile, loadedTransactions, loadedBudgets] = await Promise.all([
         financeService.fetchProfile(user),
         financeService.fetchTransactions(user.id),
         financeService.fetchBudgets(user.id, currentMonth),
       ]);
 
+      // Auto-apply any active monthly recurring rules that are due this month
+      const savedRules = readRecurringRules(user.id);
+      const now = new Date();
+      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const dueRules = savedRules.filter(
+        (rule) =>
+          rule.active &&
+          rule.lastAppliedMonth !== currentMonth &&
+          now.getDate() >= Math.min(rule.dayOfMonth, daysInMonth) &&
+          !appliedRecurringLockRef.current.has(`${user.id}_${currentMonth}_${rule.id}`)
+      );
+
+      let finalTransactions = loadedTransactions;
+      if (dueRules.length > 0) {
+        dueRules.forEach((r) =>
+          appliedRecurringLockRef.current.add(`${user.id}_${currentMonth}_${r.id}`)
+        );
+
+        const createdEntries: Transaction[] = [];
+        const updatedRuleIds = new Set<string>();
+
+        for (const rule of dueRules) {
+          try {
+            const targetDay = Math.min(rule.dayOfMonth, daysInMonth);
+            const entryDate = new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              targetDay,
+              9,
+              0,
+              0
+            ).toISOString();
+            const created = await financeService.createTransaction(user.id, {
+              title: rule.title,
+              amount: rule.amount,
+              type: rule.type,
+              category: rule.category,
+              date: entryDate,
+              paymentMethod: rule.paymentMethod,
+              notes: rule.notes
+                ? `${rule.notes} (Monthly recurring)`
+                : 'Monthly recurring entry',
+            });
+            createdEntries.push(created);
+            updatedRuleIds.add(rule.id);
+          } catch {
+            appliedRecurringLockRef.current.delete(
+              `${user.id}_${currentMonth}_${rule.id}`
+            );
+          }
+        }
+
+        if (createdEntries.length > 0) {
+          finalTransactions = [...createdEntries, ...loadedTransactions];
+          const nextRules = savedRules.map((r) =>
+            updatedRuleIds.has(r.id) ? { ...r, lastAppliedMonth: currentMonth } : r
+          );
+          writeRecurringRules(user.id, nextRules);
+          setRecurringRules(nextRules);
+          showToast(
+            `Logged ${createdEntries.length} recurring monthly ${
+              createdEntries.length === 1 ? 'entry' : 'entries'
+            }`,
+            'info'
+          );
+        }
+      }
+
       setProfile(loadedProfile);
-      setTransactions(loadedTransactions);
+      setTransactions(finalTransactions);
       setBudgets(loadedBudgets);
+      hydratedUserIdRef.current = user.id;
+      writeFinanceCache(user.id, {
+        month: currentMonth,
+        profile: loadedProfile,
+        transactions: finalTransactions,
+        budgets: loadedBudgets,
+      });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to load your financial data.';
@@ -123,11 +288,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoadingData(false);
     }
-  }, [user]);
+  }, [user, showToast]);
 
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  useEffect(() => {
+    if (!user || hydratedUserIdRef.current !== user.id) return;
+    writeFinanceCache(user.id, {
+      month: getCurrentMonthKey(),
+      profile,
+      transactions,
+      budgets,
+    });
+  }, [user, profile, transactions, budgets]);
 
   const openAddTransactionModal = useCallback(() => {
     setEditingTransaction(null);
@@ -143,6 +318,57 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setIsTransactionModalOpen(false);
     setEditingTransaction(null);
   }, []);
+
+  const openReportModal = useCallback(() => {
+    setIsReportModalOpen(true);
+  }, []);
+
+  const closeReportModal = useCallback(() => {
+    setIsReportModalOpen(false);
+  }, []);
+
+  const addRecurringRule = useCallback(
+    (rule: Omit<RecurringRule, 'id'>) => {
+      if (!user) return;
+      const newRule: RecurringRule = {
+        ...rule,
+        id: `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      };
+      setRecurringRules((prev) => {
+        const next = [newRule, ...prev];
+        writeRecurringRules(user.id, next);
+        return next;
+      });
+    },
+    [user]
+  );
+
+  const toggleRecurringRule = useCallback(
+    (id: string) => {
+      if (!user) return;
+      setRecurringRules((prev) => {
+        const next = prev.map((r) =>
+          r.id === id ? { ...r, active: !r.active } : r
+        );
+        writeRecurringRules(user.id, next);
+        return next;
+      });
+    },
+    [user]
+  );
+
+  const deleteRecurringRule = useCallback(
+    (id: string) => {
+      if (!user) return;
+      setRecurringRules((prev) => {
+        const next = prev.filter((r) => r.id !== id);
+        writeRecurringRules(user.id, next);
+        return next;
+      });
+      showToast('Recurring schedule removed', 'info');
+    },
+    [user, showToast]
+  );
 
   const addTransaction = useCallback(
     async (tx: Omit<Transaction, 'id'>): Promise<boolean> => {
@@ -423,13 +649,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toasts,
         editingTransaction,
         isTransactionModalOpen,
+        isReportModalOpen,
+        recurringRules,
         refreshData,
         openAddTransactionModal,
         openEditTransactionModal,
         closeTransactionModal,
+        openReportModal,
+        closeReportModal,
         addTransaction,
         updateTransaction,
         deleteTransaction,
+        addRecurringRule,
+        toggleRecurringRule,
+        deleteRecurringRule,
         saveBudget,
         deleteBudget,
         updateProfile,

@@ -50,7 +50,7 @@ export function Sidebar({ isOpen, onToggle }: SidebarProps) {
 
   return (
     <aside
-      className={`hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-[#0D100F] border-r border-neutral-200 dark:border-[#1E2421] z-30 transition-transform duration-200 ease-out ${
+      className={`no-print-on-report hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-[#0D100F] border-r border-neutral-200 dark:border-[#1E2421] z-30 transition-transform duration-200 ease-out ${
         isOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'
       }`}
       aria-label="Primary sidebar navigation"

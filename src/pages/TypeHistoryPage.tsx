@@ -239,32 +239,30 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
         <div className="rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                {PERIOD_LABELS[period]} {isIncome ? 'Income' : 'Expense'}
-              </p>
-              <p className={`mt-2 text-xl sm:text-2xl font-bold tabular-nums truncate ${accentText}`}>
-                {formatCurrency(periodTotal, profile.currency)}
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
+              {PERIOD_LABELS[period]} {isIncome ? 'Income' : 'Expense'}
+            </p>
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBadgeClass}`}
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBadgeClass}`}
               aria-hidden="true"
             >
-              {isIncome ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}
+              {isIncome ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
             </div>
           </div>
+          <p className={`mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold leading-tight tabular-nums break-words ${accentText}`}>
+            {formatCurrency(periodTotal, profile.currency)}
+          </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
             {periodTxs.length} {periodTxs.length === 1 ? 'transaction' : 'transactions'}
           </p>
         </div>
 
         <div className="rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
             All-Time {isIncome ? 'Income' : 'Expense'}
           </p>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-neutral-900 dark:text-[#F8FAFC] tabular-nums truncate">
+          <p className="mt-2 text-lg sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
             {formatCurrency(allTimeTotal, profile.currency)}
           </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
@@ -273,7 +271,7 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
         </div>
 
         <div className="rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
             {isIncome ? 'Top Income Source' : 'Top Spending Category'}
           </p>
           <p className="mt-2 text-base sm:text-lg font-bold text-neutral-900 dark:text-[#F8FAFC] truncate">
@@ -287,10 +285,10 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
         </div>
 
         <div className="rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+          <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
             Average Per Entry
           </p>
-          <p className="mt-2 text-xl sm:text-2xl font-bold text-neutral-900 dark:text-[#F8FAFC] tabular-nums truncate">
+          <p className="mt-2 text-lg sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
             {formatCurrency(averageAmount, profile.currency)}
           </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400">

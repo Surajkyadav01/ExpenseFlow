@@ -1,6 +1,21 @@
 import { CurrencyCode } from '../types/finance';
 import { CURRENCIES } from './categories';
 
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormatter(locale: string, showDecimals: boolean): Intl.NumberFormat {
+  const key = `${locale}_${showDecimals ? 'dec' : 'int'}`;
+  let formatter = numberFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: showDecimals ? 2 : 0,
+      maximumFractionDigits: 2,
+    });
+    numberFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatCurrency(
   amount: number,
   currency: CurrencyCode = 'INR',
@@ -17,10 +32,7 @@ export function formatCurrency(
     return `${amount < 0 ? '-' : ''}${cfg.symbol}${(absAmount / 1000).toFixed(1)}k`;
   }
 
-  const formatted = new Intl.NumberFormat(cfg.locale, {
-    minimumFractionDigits: showDecimals ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(absAmount);
+  const formatted = getNumberFormatter(cfg.locale, showDecimals).format(absAmount);
 
   return `${amount < 0 ? '-' : ''}${cfg.symbol}${formatted}`;
 }

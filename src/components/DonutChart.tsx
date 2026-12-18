@@ -169,6 +169,7 @@ export function DonutChart({
                   outerRadius={84}
                   paddingAngle={activeData.length > 1 ? 2 : 0}
                   stroke="none"
+                  animationDuration={250}
                 >
                   {activeData.map((entry) => (
                     <Cell key={entry.category} fill={entry.color} />

@@ -7,7 +7,7 @@ export function BottomNavigation() {
 
   return (
     <nav
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0D100F]/95 backdrop-blur-md border-t border-neutral-200 dark:border-[#1E2421]"
+      className="no-print-on-report lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0D100F]/95 backdrop-blur-md border-t border-neutral-200 dark:border-[#1E2421]"
       aria-label="Mobile bottom navigation"
     >
       <div className="grid grid-cols-5 items-center h-full max-w-md mx-auto px-1">

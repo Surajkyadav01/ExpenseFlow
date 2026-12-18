@@ -46,19 +46,22 @@ export function SummaryCard({
       ? 'bg-red-500/15 text-red-600 dark:text-red-400'
       : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
 
+  const formattedAmount = formatCurrency(amount, currency);
+  const mobileAmountSizeClass =
+    formattedAmount.length >= 12
+      ? 'text-base sm:text-2xl lg:text-[28px]'
+      : formattedAmount.length >= 9
+      ? 'text-lg sm:text-2xl lg:text-[28px]'
+      : 'text-xl sm:text-[28px]';
+
   const content = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs sm:text-sm font-medium text-neutral-500 dark:text-neutral-400">
-            {title}
-          </p>
-          <p className="mt-2 text-2xl sm:text-[28px] font-bold tracking-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums truncate">
-            {formatCurrency(amount, currency)}
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs sm:text-sm font-medium text-neutral-500 dark:text-neutral-400 truncate">
+          {title}
+        </p>
         <div
-          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform ${
+          className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform ${
             to ? 'group-hover:scale-105' : ''
           } ${iconWrapperClass}`}
           aria-hidden="true"
@@ -66,6 +69,12 @@ export function SummaryCard({
           {icon}
         </div>
       </div>
+
+      <p
+        className={`mt-1.5 sm:mt-2 ${mobileAmountSizeClass} font-bold tracking-tight leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words`}
+      >
+        {formattedAmount}
+      </p>
 
       <div className="mt-3 flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5 min-w-0">

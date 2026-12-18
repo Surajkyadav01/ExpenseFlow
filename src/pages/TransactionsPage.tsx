@@ -1,4 +1,4 @@
-import { Plus, Receipt, SlidersHorizontal } from 'lucide-react';
+import { Pause, Play, Plus, Receipt, Repeat, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ConfirmationDialog } from '../components/ConfirmationDialog';
 import { EmptyState } from '../components/EmptyState';
@@ -7,22 +7,26 @@ import { SearchBar } from '../components/SearchBar';
 import { TransactionList } from '../components/TransactionList';
 import { useFinance } from '../context/FinanceContext';
 import { DateRangePreset, SortOrder, Transaction } from '../types/finance';
-import { isSameDay } from '../utils/formatters';
+import { formatCurrency, isSameDay } from '../utils/formatters';
 
 type TypeFilter = 'all' | 'income' | 'expense';
 
 export function TransactionsPage() {
   const {
     transactions,
+    recurringRules,
     profile,
     openAddTransactionModal,
     openEditTransactionModal,
     deleteTransaction,
+    toggleRecurringRule,
+    deleteRecurringRule,
   } = useFinance();
 
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  const [showRecurring, setShowRecurring] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [dateRange, setDateRange] = useState<DateRangePreset>('all');
@@ -115,14 +119,34 @@ export function TransactionsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Search + Filter Toggle */}
-      <div className="flex items-center gap-2.5">
+      {/* Search + Recurring + Filter Toggle */}
+      <div className="flex items-center gap-2">
         <SearchBar value={searchQuery} onChange={setSearchQuery} />
+
+        <button
+          type="button"
+          onClick={() => setShowRecurring((prev) => !prev)}
+          aria-expanded={showRecurring}
+          className={`min-h-[44px] px-3 sm:px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+            showRecurring
+              ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-700 dark:text-[#22C55E]'
+              : 'bg-white dark:bg-[#141816] border-neutral-200 dark:border-[#232A26] text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-[#1B211E]'
+          }`}
+        >
+          <Repeat size={15} />
+          <span className="hidden sm:inline">Recurring</span>
+          {recurringRules.length > 0 && (
+            <span className="tabular-nums text-xs font-bold">
+              ({recurringRules.filter((r) => r.active).length})
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => setShowFilters((prev) => !prev)}
           aria-expanded={showFilters}
-          className={`min-h-[44px] px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+          className={`min-h-[44px] px-3 sm:px-3.5 rounded-xl border text-sm font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             showFilters || activeFilterCount > 0
               ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-700 dark:text-[#22C55E]'
               : 'bg-white dark:bg-[#141816] border-neutral-200 dark:border-[#232A26] text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-[#1B211E]'
@@ -170,6 +194,93 @@ export function TransactionsPage() {
           Showing {filteredTransactions.length} of {transactions.length} entries
         </p>
       </div>
+
+      {/* Expandable Recurring Monthly Schedules */}
+      {showRecurring && (
+        <section className="rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-neutral-900 dark:text-[#F8FAFC]">
+                Monthly Recurring Schedules
+              </h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Automatically logged each month on their scheduled day
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openAddTransactionModal}
+              className="text-xs font-semibold text-emerald-600 dark:text-[#22C55E] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              + Add New
+            </button>
+          </div>
+
+          {recurringRules.length === 0 ? (
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 py-3">
+              No recurring schedules yet. Turn on &ldquo;Repeat every month&rdquo; when adding salary, rent, or subscriptions.
+            </p>
+          ) : (
+            <div className="divide-y divide-neutral-100 dark:divide-[#232A26]">
+              {recurringRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p
+                      className={`text-sm font-medium truncate ${
+                        rule.active
+                          ? 'text-neutral-900 dark:text-[#F8FAFC]'
+                          : 'text-neutral-400 line-through'
+                      }`}
+                    >
+                      {rule.title}
+                    </p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums truncate">
+                      {rule.category} · Day {rule.dayOfMonth} every month ·{' '}
+                      {rule.active ? 'Active' : 'Paused'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-xs sm:text-sm font-semibold tabular-nums mr-1 ${
+                        rule.type === 'income'
+                          ? 'text-emerald-600 dark:text-[#22C55E]'
+                          : 'text-red-600 dark:text-[#EF4444]'
+                      }`}
+                    >
+                      {rule.type === 'income' ? '+' : '-'}
+                      {formatCurrency(rule.amount, profile.currency)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleRecurringRule(rule.id)}
+                      aria-label={rule.active ? `Pause ${rule.title}` : `Resume ${rule.title}`}
+                      title={rule.active ? 'Pause' : 'Resume'}
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-[#1B211E] cursor-pointer"
+                    >
+                      {rule.active ? <Pause size={14} /> : <Play size={14} />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => deleteRecurringRule(rule.id)}
+                      aria-label={`Delete recurring ${rule.title}`}
+                      title="Delete schedule"
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-neutral-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Expandable Filter Panel */}
       {showFilters && (

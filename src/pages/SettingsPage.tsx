@@ -1,11 +1,13 @@
 import {
   Download,
+  FileText,
   Info,
   Loader2,
   LogOut,
   Save,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
@@ -18,6 +20,7 @@ export function SettingsPage() {
     profile,
     transactions,
     updateProfile,
+    openReportModal,
     showToast,
   } = useFinance();
 
@@ -332,14 +335,27 @@ export function SettingsPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100 dark:border-[#232A26]">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-neutral-200 dark:border-[#232A26] bg-neutral-50 dark:bg-[#1B211E] hover:bg-neutral-100 dark:hover:bg-[#232A26] text-xs sm:text-sm font-medium text-neutral-800 dark:text-[#F8FAFC] inline-flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Download size={15} />
-              <span>Export CSV</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={openReportModal}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-neutral-200 dark:border-[#232A26] bg-neutral-50 dark:bg-[#1B211E] hover:bg-neutral-100 dark:hover:bg-[#232A26] text-xs sm:text-sm font-medium text-neutral-800 dark:text-[#F8FAFC] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileText size={15} className="text-emerald-600 dark:text-[#22C55E]" />
+                <span>Monthly Report</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-neutral-200 dark:border-[#232A26] bg-neutral-50 dark:bg-[#1B211E] hover:bg-neutral-100 dark:hover:bg-[#232A26] text-xs sm:text-sm font-medium text-neutral-800 dark:text-[#F8FAFC] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Download size={15} />
+                <span>Export CSV</span>
+              </button>
+
+              <PWAInstallButton />
+            </div>
 
             <button
               type="button"

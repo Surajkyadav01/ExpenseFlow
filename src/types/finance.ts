@@ -79,3 +79,16 @@ export interface AppNotification {
 export type DateRangePreset = 'all' | 'today' | '7d' | 'month' | 'custom';
 export type SortOrder = 'newest' | 'oldest' | 'highest' | 'lowest';
 export type DashboardPeriod = 'this_month' | 'last_month' | 'last_3_months' | 'all_time';
+
+export interface RecurringRule {
+  id: string;
+  type: TransactionType;
+  title: string;
+  amount: number;
+  category: Category;
+  paymentMethod: PaymentMethod;
+  notes?: string;
+  dayOfMonth: number;
+  lastAppliedMonth: string; // 'YYYY-MM'
+  active: boolean;
+}

@@ -22,58 +22,104 @@ export function useDashboardMetrics(
 ) {
   return useMemo(() => {
     const now = new Date();
-    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
-    const startOf3MonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    const startOfThisMonthMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const startOfLastMonthMs = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+    const endOfLastMonthMs = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999).getTime();
+    const startOf3MonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime();
+    const startOfTwoMonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime();
+    const endOfTwoMonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 1, 0, 23, 59, 59, 999).getTime();
+    const startOfPrev3MonthsMs = new Date(now.getFullYear(), now.getMonth() - 5, 1).getTime();
+    const endOfPrev3MonthsMs = new Date(now.getFullYear(), now.getMonth() - 2, 0, 23, 59, 59, 999).getTime();
 
-    const filterByRange = (txs: Transaction[], start?: Date, end?: Date) =>
-      txs.filter((t) => {
-        const d = new Date(t.date);
-        if (start && d < start) return false;
-        if (end && d > end) return false;
-        return true;
-      });
-
-    let currentTxs: Transaction[] = transactions;
-    let prevTxs: Transaction[] = [];
+    let currentStart = -Infinity;
+    let currentEnd = Infinity;
+    let prevStart = -Infinity;
+    let prevEnd = -Infinity;
     let comparisonLabel = 'from last month';
 
     if (period === 'this_month') {
-      currentTxs = filterByRange(transactions, startOfThisMonth);
-      prevTxs = filterByRange(transactions, startOfLastMonth, endOfLastMonth);
+      currentStart = startOfThisMonthMs;
+      prevStart = startOfLastMonthMs;
+      prevEnd = endOfLastMonthMs;
       comparisonLabel = 'from last month';
     } else if (period === 'last_month') {
-      const startOfTwoMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-      const endOfTwoMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 1, 0, 23, 59, 59, 999);
-      currentTxs = filterByRange(transactions, startOfLastMonth, endOfLastMonth);
-      prevTxs = filterByRange(transactions, startOfTwoMonthsAgo, endOfTwoMonthsAgo);
+      currentStart = startOfLastMonthMs;
+      currentEnd = endOfLastMonthMs;
+      prevStart = startOfTwoMonthsAgoMs;
+      prevEnd = endOfTwoMonthsAgoMs;
       comparisonLabel = 'from prior month';
     } else if (period === 'last_3_months') {
-      const startOfPrev3Months = new Date(now.getFullYear(), now.getMonth() - 5, 1);
-      const endOfPrev3Months = new Date(now.getFullYear(), now.getMonth() - 2, 0, 23, 59, 59, 999);
-      currentTxs = filterByRange(transactions, startOf3MonthsAgo);
-      prevTxs = filterByRange(transactions, startOfPrev3Months, endOfPrev3Months);
+      currentStart = startOf3MonthsAgoMs;
+      prevStart = startOfPrev3MonthsMs;
+      prevEnd = endOfPrev3MonthsMs;
       comparisonLabel = 'from prior 3 mos';
     } else {
-      currentTxs = transactions;
-      prevTxs = [];
       comparisonLabel = 'overall total';
     }
 
-    const sumByType = (txs: Transaction[], type: 'income' | 'expense') =>
-      txs.filter((t) => t.type === type).reduce((acc, t) => acc + t.amount, 0);
+    // Prepare 6-month bucket descriptors once
+    const monthBuckets = Array.from({ length: 6 }, (_, idx) => {
+      const i = 5 - idx;
+      const mStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const mEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59, 999);
+      return {
+        month: mStart.toLocaleDateString('en-US', { month: 'short' }),
+        startMs: mStart.getTime(),
+        endMs: mEnd.getTime(),
+        income: 0,
+        expense: 0,
+      };
+    });
+    const sixMonthStartMs = monthBuckets[0].startMs;
+    const sixMonthEndMs = monthBuckets[5].endMs;
 
-    const totalIncome = sumByType(currentTxs, 'income');
-    const totalExpense = sumByType(currentTxs, 'expense');
+    let totalIncome = 0;
+    let totalExpense = 0;
+    let prevIncome = 0;
+    let prevExpense = 0;
+    let prevCount = 0;
+
+    const expenseMap = new Map<string, number>();
+    const incomeMap = new Map<string, number>();
+    const currentTxsWithTime: Array<{ tx: Transaction; time: number }> = [];
+
+    for (const tx of transactions) {
+      const time = new Date(tx.date).getTime();
+      const isIncome = tx.type === 'income';
+
+      if (time >= currentStart && time <= currentEnd) {
+        currentTxsWithTime.push({ tx, time });
+        if (isIncome) {
+          totalIncome += tx.amount;
+          incomeMap.set(tx.category, (incomeMap.get(tx.category) || 0) + tx.amount);
+        } else {
+          totalExpense += tx.amount;
+          expenseMap.set(tx.category, (expenseMap.get(tx.category) || 0) + tx.amount);
+        }
+      }
+
+      if (period !== 'all_time' && time >= prevStart && time <= prevEnd) {
+        prevCount += 1;
+        if (isIncome) prevIncome += tx.amount;
+        else prevExpense += tx.amount;
+      }
+
+      if (time >= sixMonthStartMs && time <= sixMonthEndMs) {
+        for (const bucket of monthBuckets) {
+          if (time >= bucket.startMs && time <= bucket.endMs) {
+            if (isIncome) bucket.income += tx.amount;
+            else bucket.expense += tx.amount;
+            break;
+          }
+        }
+      }
+    }
+
     const totalBalance = totalIncome - totalExpense;
-
-    const prevIncome = sumByType(prevTxs, 'income');
-    const prevExpense = sumByType(prevTxs, 'expense');
     const prevBalance = prevIncome - prevExpense;
 
     const calcPctChange = (current: number, previous: number): number | null => {
-      if (period === 'all_time' || prevTxs.length === 0) return null;
+      if (period === 'all_time' || prevCount === 0) return null;
       if (previous === 0) return current > 0 ? 100 : 0;
       return ((current - previous) / Math.abs(previous)) * 100;
     };
@@ -81,14 +127,6 @@ export function useDashboardMetrics(
     const balanceChange = calcPctChange(totalBalance, prevBalance);
     const incomeChange = calcPctChange(totalIncome, prevIncome);
     const expenseChange = calcPctChange(totalExpense, prevExpense);
-
-    // Expense breakdown by category
-    const expenseMap = new Map<string, number>();
-    currentTxs
-      .filter((t) => t.type === 'expense')
-      .forEach((t) => {
-        expenseMap.set(t.category, (expenseMap.get(t.category) || 0) + t.amount);
-      });
 
     const expenseBreakdown: CategorySlice[] = Array.from(expenseMap.entries())
       .map(([category, amount]) => ({
@@ -99,14 +137,6 @@ export function useDashboardMetrics(
       }))
       .sort((a, b) => b.amount - a.amount);
 
-    // Income breakdown by category
-    const incomeMap = new Map<string, number>();
-    currentTxs
-      .filter((t) => t.type === 'income')
-      .forEach((t) => {
-        incomeMap.set(t.category, (incomeMap.get(t.category) || 0) + t.amount);
-      });
-
     const incomeBreakdown: CategorySlice[] = Array.from(incomeMap.entries())
       .map(([category, amount]) => ({
         category,
@@ -116,26 +146,17 @@ export function useDashboardMetrics(
       }))
       .sort((a, b) => b.amount - a.amount);
 
-    // Recent transactions sorted newest first
-    const recentTransactions = [...currentTxs]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 5);
+    const recentTransactions = currentTxsWithTime
+      .sort((a, b) => b.time - a.time)
+      .slice(0, 5)
+      .map((item) => item.tx);
 
-    // Last 6 months Income vs Expense series
-    const monthlySeries: MonthlyComparisonPoint[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const mStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const mEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59, 999);
-      const mTxs = filterByRange(transactions, mStart, mEnd);
-      const inc = sumByType(mTxs, 'income');
-      const exp = sumByType(mTxs, 'expense');
-      monthlySeries.push({
-        month: mStart.toLocaleDateString('en-US', { month: 'short' }),
-        income: inc,
-        expense: exp,
-        net: inc - exp,
-      });
-    }
+    const monthlySeries: MonthlyComparisonPoint[] = monthBuckets.map((b) => ({
+      month: b.month,
+      income: b.income,
+      expense: b.expense,
+      net: b.income - b.expense,
+    }));
 
     return {
       totalBalance,
@@ -149,7 +170,7 @@ export function useDashboardMetrics(
       incomeBreakdown,
       recentTransactions,
       monthlySeries,
-      transactionCount: currentTxs.length,
+      transactionCount: currentTxsWithTime.length,
     };
   }, [transactions, period]);
 }

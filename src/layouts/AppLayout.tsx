@@ -1,8 +1,16 @@
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AddTransactionForm } from '../components/AddTransactionForm';
+import { FinBotWidget } from '../components/FinBotWidget';
 import { Modal } from '../components/Modal';
+import { OfflineIndicator } from '../components/OfflineIndicator';
 import { ToastContainer } from '../components/ToastContainer';
+
+const MonthlyReportModal = lazy(() =>
+  import('../components/MonthlyReportModal').then((m) => ({
+    default: m.MonthlyReportModal,
+  }))
+);
 import { useFinance } from '../context/FinanceContext';
 import { BottomNavigation } from './BottomNavigation';
 import { Header } from './Header';
@@ -16,6 +24,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     dataError,
     refreshData,
     isTransactionModalOpen,
+    isReportModalOpen,
     editingTransaction,
     closeTransactionModal,
   } = useFinance();
@@ -44,7 +53,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       <Sidebar isOpen={isSidebarOpen} onToggle={toggleSidebar} />
 
       <div
-        className={`flex flex-col min-h-screen transition-[padding] duration-200 ease-out ${
+        className={`no-print-on-report flex flex-col min-h-screen transition-[padding] duration-200 ease-out ${
           isSidebarOpen ? 'lg:pl-64' : 'lg:pl-0'
         }`}
       >
@@ -96,6 +105,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         />
       </Modal>
 
+      {isReportModalOpen && (
+        <Suspense fallback={null}>
+          <MonthlyReportModal />
+        </Suspense>
+      )}
+      <FinBotWidget />
+      <OfflineIndicator />
       <ToastContainer />
     </div>
   );

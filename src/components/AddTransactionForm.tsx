@@ -1,6 +1,7 @@
-import { Loader2 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Loader2, Repeat, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
+import { getCurrentMonthKey } from '../services/financeService';
 import { Category, PaymentMethod, Transaction, TransactionType } from '../types/finance';
 import {
   CURRENCIES,
@@ -8,7 +9,7 @@ import {
   INCOME_CATEGORIES,
   PAYMENT_METHODS,
 } from '../utils/categories';
-import { toLocalDateTimeInputValue } from '../utils/formatters';
+import { formatCurrency, toLocalDateTimeInputValue } from '../utils/formatters';
 
 interface AddTransactionFormProps {
   initialTransaction?: Transaction | null;
@@ -23,12 +24,56 @@ interface FormErrors {
   date?: string;
 }
 
+interface QuickPreset {
+  label: string;
+  title: string;
+  amount: number;
+  type: TransactionType;
+  category: Category;
+  paymentMethod: PaymentMethod;
+}
+
+const STARTER_PRESETS: QuickPreset[] = [
+  {
+    label: 'Tea / Coffee',
+    title: 'Tea & Coffee',
+    amount: 50,
+    type: 'expense',
+    category: 'Food & Dining',
+    paymentMethod: 'UPI',
+  },
+  {
+    label: 'Auto / Metro',
+    title: 'Auto / Metro Fare',
+    amount: 100,
+    type: 'expense',
+    category: 'Transportation',
+    paymentMethod: 'UPI',
+  },
+  {
+    label: 'Groceries',
+    title: 'Daily Groceries',
+    amount: 500,
+    type: 'expense',
+    category: 'Food & Dining',
+    paymentMethod: 'UPI',
+  },
+];
+
+const QUICK_AMOUNTS = [50, 100, 500, 1000];
+
 export function AddTransactionForm({
   initialTransaction,
   onSuccess,
   onCancel,
 }: AddTransactionFormProps) {
-  const { addTransaction, updateTransaction, profile } = useFinance();
+  const {
+    transactions,
+    addTransaction,
+    updateTransaction,
+    addRecurringRule,
+    profile,
+  } = useFinance();
   const isEditing = Boolean(initialTransaction);
 
   const [type, setType] = useState<TransactionType>(
@@ -48,6 +93,7 @@ export function AddTransactionForm({
     initialTransaction?.paymentMethod || 'UPI'
   );
   const [notes, setNotes] = useState<string>(initialTransaction?.notes || '');
+  const [isRecurring, setIsRecurring] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -61,6 +107,55 @@ export function AddTransactionForm({
   }, [type, availableCategories, category]);
 
   const currencySymbol = CURRENCIES[profile.currency]?.symbol || '₹';
+
+  // Build 1-tap presets from user's recent unique transactions, padded with starter presets
+  const quickPresets = useMemo<QuickPreset[]>(() => {
+    if (isEditing) return [];
+    const seen = new Set<string>();
+    const list: QuickPreset[] = [];
+
+    for (const tx of transactions) {
+      const key = `${tx.type}_${tx.title.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        label: tx.title,
+        title: tx.title,
+        amount: tx.amount,
+        type: tx.type,
+        category: tx.category,
+        paymentMethod: tx.paymentMethod,
+      });
+      if (list.length >= 4) break;
+    }
+
+    for (const starter of STARTER_PRESETS) {
+      if (list.length >= 4) break;
+      const key = `${starter.type}_${starter.title.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(starter);
+      }
+    }
+
+    return list;
+  }, [transactions, isEditing]);
+
+  const applyPreset = (preset: QuickPreset) => {
+    setType(preset.type);
+    setTitle(preset.title);
+    setAmount(String(preset.amount));
+    setCategory(preset.category);
+    setPaymentMethod(preset.paymentMethod);
+    setErrors({});
+  };
+
+  const handleQuickAddAmount = (delta: number) => {
+    const current = Number(amount);
+    const next = (!amount.trim() || Number.isNaN(current) || current < 0 ? 0 : current) + delta;
+    setAmount(String(Math.round(next * 100) / 100));
+    if (errors.amount) setErrors((prev) => ({ ...prev, amount: undefined }));
+  };
 
   const validate = (): boolean => {
     const nextErrors: FormErrors = {};
@@ -89,12 +184,13 @@ export function AddTransactionForm({
     e.preventDefault();
     if (!validate() || isSubmitting) return;
 
+    const parsedDate = new Date(date);
     const payload = {
       title: title.trim(),
       amount: Math.round(Number(amount) * 100) / 100,
       type,
       category,
-      date: new Date(date).toISOString(),
+      date: parsedDate.toISOString(),
       paymentMethod,
       notes: notes.trim() || undefined,
     };
@@ -106,6 +202,19 @@ export function AddTransactionForm({
           ? await updateTransaction(initialTransaction.id, payload)
           : await addTransaction(payload);
       if (ok) {
+        if (!isEditing && isRecurring) {
+          addRecurringRule({
+            type: payload.type,
+            title: payload.title,
+            amount: payload.amount,
+            category: payload.category,
+            paymentMethod: payload.paymentMethod,
+            notes: payload.notes,
+            dayOfMonth: parsedDate.getDate(),
+            lastAppliedMonth: getCurrentMonthKey(),
+            active: true,
+          });
+        }
         onSuccess();
       }
     } finally {
@@ -113,11 +222,47 @@ export function AddTransactionForm({
     }
   };
 
+  const selectedDay = (() => {
+    const d = new Date(date);
+    return Number.isNaN(d.getTime()) ? new Date().getDate() : d.getDate();
+  })();
+
   const inputClass =
     'w-full h-11 px-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E] border border-neutral-200 dark:border-[#232A26] text-sm text-neutral-900 dark:text-[#F8FAFC] placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      {/* 1-Tap Quick Presets */}
+      {!isEditing && quickPresets.length > 0 && (
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1.5">
+            <Sparkles size={12} className="text-emerald-500" aria-hidden="true" />
+            <span>Quick Fill</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {quickPresets.map((preset) => (
+              <button
+                key={`${preset.type}_${preset.title}`}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-[#1B211E] hover:bg-emerald-500/12 border border-neutral-200 dark:border-[#232A26] hover:border-emerald-500/40 text-xs font-medium text-neutral-700 dark:text-neutral-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span className="truncate max-w-[120px]">{preset.label}</span>
+                <span
+                  className={`tabular-nums font-semibold ${
+                    preset.type === 'income'
+                      ? 'text-emerald-600 dark:text-[#22C55E]'
+                      : 'text-neutral-500 dark:text-neutral-400'
+                  }`}
+                >
+                  {formatCurrency(preset.amount, profile.currency)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Transaction Type Switch */}
       <div>
         <span className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1.5">
@@ -153,14 +298,25 @@ export function AddTransactionForm({
         </div>
       </div>
 
-      {/* Amount */}
+      {/* Amount + 1-Tap Quick Amount Chips */}
       <div>
-        <label
-          htmlFor="tx-amount"
-          className="block text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-1.5"
-        >
-          Amount ({profile.currency}) <span className="text-red-500">*</span>
-        </label>
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <label
+            htmlFor="tx-amount"
+            className="block text-xs font-medium text-neutral-500 dark:text-neutral-400"
+          >
+            Amount ({profile.currency}) <span className="text-red-500">*</span>
+          </label>
+          {amount && (
+            <button
+              type="button"
+              onClick={() => setAmount('')}
+              className="text-[11px] font-medium text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
         <div className="relative">
           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-semibold text-neutral-500 dark:text-neutral-400 pointer-events-none">
             {currencySymbol}
@@ -182,6 +338,23 @@ export function AddTransactionForm({
             }`}
           />
         </div>
+
+        {!isEditing && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {QUICK_AMOUNTS.map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => handleQuickAddAmount(val)}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-[#1B211E] hover:bg-emerald-500/12 border border-neutral-200 dark:border-[#232A26] hover:border-emerald-500/40 text-xs font-semibold text-neutral-700 dark:text-neutral-200 tabular-nums transition-colors cursor-pointer whitespace-nowrap"
+              >
+                +{currencySymbol}
+                {val.toLocaleString()}
+              </button>
+            ))}
+          </div>
+        )}
+
         {errors.amount && (
           <p className="mt-1 text-xs text-red-500 font-medium">{errors.amount}</p>
         )}
@@ -199,7 +372,9 @@ export function AddTransactionForm({
           id="tx-title"
           type="text"
           placeholder={
-            type === 'income' ? 'e.g. Monthly Salary, Freelance Project' : 'e.g. Grocery Shopping, Uber Ride'
+            type === 'income'
+              ? 'e.g. Monthly Salary, Freelance Project'
+              : 'e.g. Grocery Shopping, Uber Ride'
           }
           value={title}
           onChange={(e) => {
@@ -300,6 +475,43 @@ export function AddTransactionForm({
           className="w-full p-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E] border border-neutral-200 dark:border-[#232A26] text-sm text-neutral-900 dark:text-[#F8FAFC] placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors resize-none"
         />
       </div>
+
+      {/* Monthly Recurring Toggle */}
+      {!isEditing && (
+        <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-neutral-50 dark:bg-[#1B211E] border border-neutral-200 dark:border-[#232A26]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Repeat
+              size={16}
+              className="text-emerald-600 dark:text-[#22C55E] shrink-0"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-medium text-neutral-900 dark:text-[#F8FAFC]">
+                Repeat every month
+              </p>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                Auto-log on day {selectedDay} of each month
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isRecurring}
+            aria-label="Repeat transaction every month"
+            onClick={() => setIsRecurring((prev) => !prev)}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              isRecurring ? 'bg-emerald-500' : 'bg-neutral-300 dark:bg-neutral-700'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                isRecurring ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="flex items-center justify-end gap-3 pt-2">

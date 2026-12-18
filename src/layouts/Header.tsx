@@ -1,6 +1,7 @@
 import { Bell, Check, Menu, Plus, Wallet } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
@@ -122,6 +123,9 @@ export function Header({ isSidebarOpen, onToggleSidebar }: HeaderProps) {
               <span>Add Transaction</span>
             </button>
           )}
+
+          {/* PWA Install Button (hidden automatically if already installed or unsupported) */}
+          <PWAInstallButton variant="compact" />
 
           {/* Theme Toggle */}
           <ThemeToggle variant="icon" />
