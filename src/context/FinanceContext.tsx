@@ -1,0 +1,450 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  financeService,
+  getCurrentMonthKey,
+  getStoredNotificationPrefs,
+  saveStoredNotificationPrefs,
+} from '../services/financeService';
+import {
+  AppNotification,
+  Budget,
+  ExpenseCategory,
+  Transaction,
+  UserProfile,
+} from '../types/finance';
+import { formatCurrency } from '../utils/formatters';
+import { useAuth } from './AuthContext';
+
+interface ToastMessage {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info';
+}
+
+interface FinanceContextValue {
+  transactions: Transaction[];
+  budgets: Budget[];
+  profile: UserProfile;
+  isLoadingData: boolean;
+  dataError: string | null;
+  notifications: AppNotification[];
+  unreadNotificationCount: number;
+  toasts: ToastMessage[];
+  editingTransaction: Transaction | null;
+  isTransactionModalOpen: boolean;
+  refreshData: () => Promise<void>;
+  openAddTransactionModal: () => void;
+  openEditTransactionModal: (transaction: Transaction) => void;
+  closeTransactionModal: () => void;
+  addTransaction: (tx: Omit<Transaction, 'id'>) => Promise<boolean>;
+  updateTransaction: (id: string, updates: Omit<Transaction, 'id'>) => Promise<boolean>;
+  deleteTransaction: (id: string) => Promise<boolean>;
+  saveBudget: (
+    category: ExpenseCategory,
+    limit: number,
+    existingId?: string
+  ) => Promise<boolean>;
+  deleteBudget: (id: string) => Promise<boolean>;
+  updateProfile: (updates: Partial<UserProfile>) => Promise<boolean>;
+  markAllNotificationsRead: () => void;
+  dismissToast: (id: string) => void;
+  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+const EMPTY_PROFILE: UserProfile = {
+  name: '',
+  email: '',
+  currency: 'INR',
+  notifications: {
+    budgetAlerts: true,
+    weeklySummary: true,
+    largeTransactions: true,
+  },
+};
+
+const FinanceContext = createContext<FinanceContextValue | undefined>(undefined);
+
+export function FinanceProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [profile, setProfile] = useState<UserProfile>(EMPTY_PROFILE);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    if (!user) {
+      setTransactions([]);
+      setBudgets([]);
+      setProfile(EMPTY_PROFILE);
+      setDataError(null);
+      setIsLoadingData(false);
+      return;
+    }
+
+    setIsLoadingData(true);
+    setDataError(null);
+    try {
+      const currentMonth = getCurrentMonthKey();
+      const [loadedProfile, loadedTransactions, loadedBudgets] = await Promise.all([
+        financeService.fetchProfile(user),
+        financeService.fetchTransactions(user.id),
+        financeService.fetchBudgets(user.id, currentMonth),
+      ]);
+
+      setProfile(loadedProfile);
+      setTransactions(loadedTransactions);
+      setBudgets(loadedBudgets);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to load your financial data.';
+      setDataError(message);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    refreshData();
+  }, [refreshData]);
+
+  const openAddTransactionModal = useCallback(() => {
+    setEditingTransaction(null);
+    setIsTransactionModalOpen(true);
+  }, []);
+
+  const openEditTransactionModal = useCallback((transaction: Transaction) => {
+    setEditingTransaction(transaction);
+    setIsTransactionModalOpen(true);
+  }, []);
+
+  const closeTransactionModal = useCallback(() => {
+    setIsTransactionModalOpen(false);
+    setEditingTransaction(null);
+  }, []);
+
+  const addTransaction = useCallback(
+    async (tx: Omit<Transaction, 'id'>): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to add transactions', 'error');
+        return false;
+      }
+      try {
+        const created = await financeService.createTransaction(user.id, tx);
+        setTransactions((prev) => [created, ...prev]);
+        showToast(
+          `${tx.type === 'income' ? 'Income' : 'Expense'} "${tx.title}" saved`,
+          'success'
+        );
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to save transaction',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, showToast]
+  );
+
+  const updateTransaction = useCallback(
+    async (id: string, updates: Omit<Transaction, 'id'>): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to update transactions', 'error');
+        return false;
+      }
+      try {
+        const updated = await financeService.updateTransaction(user.id, id, updates);
+        setTransactions((prev) =>
+          prev.map((item) => (item.id === id ? updated : item))
+        );
+        showToast(`Transaction "${updates.title}" updated`, 'success');
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to update transaction',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, showToast]
+  );
+
+  const deleteTransaction = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to delete transactions', 'error');
+        return false;
+      }
+      const target = transactions.find((t) => t.id === id);
+      try {
+        await financeService.deleteTransaction(user.id, id);
+        setTransactions((prev) => prev.filter((t) => t.id !== id));
+        if (target) {
+          showToast(`Deleted "${target.title}"`, 'info');
+        }
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to delete transaction',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, transactions, showToast]
+  );
+
+  const saveBudget = useCallback(
+    async (
+      category: ExpenseCategory,
+      limit: number,
+      existingId?: string
+    ): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to manage budgets', 'error');
+        return false;
+      }
+      try {
+        const currentMonth = getCurrentMonthKey();
+        const matchByCat = budgets.find(
+          (b) => b.category === category && b.id !== existingId
+        );
+        const targetId = existingId || matchByCat?.id;
+        const saved = await financeService.saveBudget(
+          user.id,
+          category,
+          limit,
+          currentMonth,
+          targetId
+        );
+
+        setBudgets((prev) => {
+          if (targetId) {
+            return prev.map((b) => (b.id === targetId ? saved : b));
+          }
+          return [...prev, saved];
+        });
+        showToast(`Budget for ${category} saved`, 'success');
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to save budget',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, budgets, showToast]
+  );
+
+  const deleteBudget = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to delete budgets', 'error');
+        return false;
+      }
+      try {
+        await financeService.deleteBudget(user.id, id);
+        setBudgets((prev) => prev.filter((b) => b.id !== id));
+        showToast('Budget category removed', 'info');
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to remove budget',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, showToast]
+  );
+
+  const updateProfile = useCallback(
+    async (updates: Partial<UserProfile>): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in to update profile', 'error');
+        return false;
+      }
+      const nextProfile: UserProfile = {
+        ...profile,
+        ...updates,
+        notifications: updates.notifications ?? profile.notifications,
+      };
+
+      try {
+        if (updates.notifications) {
+          saveStoredNotificationPrefs(user.id, updates.notifications);
+          setProfile((prev) => ({
+            ...prev,
+            notifications: updates.notifications!,
+          }));
+        }
+
+        if (
+          updates.name !== undefined ||
+          updates.email !== undefined ||
+          updates.currency !== undefined
+        ) {
+          await financeService.updateProfile(user, {
+            name: nextProfile.name,
+            email: nextProfile.email || user.email || '',
+            currency: nextProfile.currency,
+          });
+          setProfile({
+            ...nextProfile,
+            notifications: getStoredNotificationPrefs(user.id),
+          });
+        }
+
+        showToast('Preferences updated', 'success');
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to update preferences',
+          'error'
+        );
+        return false;
+      }
+    },
+    [user, profile, showToast]
+  );
+
+  const notifications = useMemo<AppNotification[]>(() => {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const currentExpenses = transactions.filter(
+      (t) => t.type === 'expense' && new Date(t.date) >= monthStart
+    );
+
+    const alerts: AppNotification[] = [];
+
+    if (profile.notifications.budgetAlerts) {
+      budgets.forEach((b) => {
+        const spent = currentExpenses
+          .filter((t) => t.category === b.category)
+          .reduce((sum, t) => sum + t.amount, 0);
+        const pct = b.limit > 0 ? (spent / b.limit) * 100 : 0;
+
+        if (pct >= 100) {
+          const id = `notif_over_${b.category}`;
+          alerts.push({
+            id,
+            title: `${b.category} budget exceeded`,
+            message: `Spent ${formatCurrency(spent, profile.currency)} of ${formatCurrency(
+              b.limit,
+              profile.currency
+            )} (${Math.round(pct)}%).`,
+            timestamp: 'This month',
+            severity: 'danger',
+            read: readNotificationIds.includes(id),
+          });
+        } else if (pct >= 75) {
+          const id = `notif_warn_${b.category}`;
+          alerts.push({
+            id,
+            title: `${b.category} nearing limit`,
+            message: `${Math.round(pct)}% used (${formatCurrency(
+              b.limit - spent,
+              profile.currency
+            )} remaining).`,
+            timestamp: 'This month',
+            severity: 'warning',
+            read: readNotificationIds.includes(id),
+          });
+        }
+      });
+    }
+
+    const latestTx = [...transactions].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    )[0];
+
+    if (latestTx) {
+      const id = `notif_latest_${latestTx.id}`;
+      alerts.push({
+        id,
+        title: `Latest: ${latestTx.title}`,
+        message: `${latestTx.type === 'income' ? '+' : '-'}${formatCurrency(
+          latestTx.amount,
+          profile.currency
+        )} via ${latestTx.paymentMethod}`,
+        timestamp: 'Recent activity',
+        severity: 'info',
+        read: readNotificationIds.includes(id),
+      });
+    }
+
+    return alerts;
+  }, [transactions, budgets, profile, readNotificationIds]);
+
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setReadNotificationIds(notifications.map((n) => n.id));
+  }, [notifications]);
+
+  return (
+    <FinanceContext.Provider
+      value={{
+        transactions,
+        budgets,
+        profile,
+        isLoadingData,
+        dataError,
+        notifications,
+        unreadNotificationCount,
+        toasts,
+        editingTransaction,
+        isTransactionModalOpen,
+        refreshData,
+        openAddTransactionModal,
+        openEditTransactionModal,
+        closeTransactionModal,
+        addTransaction,
+        updateTransaction,
+        deleteTransaction,
+        saveBudget,
+        deleteBudget,
+        updateProfile,
+        markAllNotificationsRead,
+        dismissToast,
+        showToast,
+      }}
+    >
+      {children}
+    </FinanceContext.Provider>
+  );
+}
+
+export function useFinance(): FinanceContextValue {
+  const ctx = useContext(FinanceContext);
+  if (!ctx) throw new Error('useFinance must be used within a FinanceProvider');
+  return ctx;
+}

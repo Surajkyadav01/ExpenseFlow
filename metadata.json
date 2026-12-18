@@ -1,0 +1,6 @@
+{
+  "name": "ExpenseFlow",
+  "description": "A modern, mobile-first personal finance tracker for managing income, expenses, budgets, and financial analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
