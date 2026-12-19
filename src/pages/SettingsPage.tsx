@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import { CurrencyCode } from '../types/finance';
 import { CURRENCIES } from '../utils/categories';
+import { MAX_NAME_LENGTH, sanitizeCsvCell } from '../utils/security';
 
 export function SettingsPage() {
   const { user, signOut } = useAuth();
@@ -48,15 +49,19 @@ export function SettingsPage() {
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       showToast('Full name cannot be empty', 'error');
+      return;
+    }
+    if (trimmedName.length > MAX_NAME_LENGTH) {
+      showToast(`Full name must be under ${MAX_NAME_LENGTH} characters`, 'error');
       return;
     }
     setSavingProfile(true);
     try {
       await updateProfile({
-        name: name.trim(),
-        email: displayEmail,
+        name: trimmedName,
       });
     } finally {
       setSavingProfile(false);
@@ -93,15 +98,15 @@ export function SettingsPage() {
       'Notes',
     ];
     const rows = transactions.map((t) => [
-      t.id,
-      t.date,
-      `"${t.title.replace(/"/g, '""')}"`,
-      t.type,
-      `"${t.category}"`,
+      sanitizeCsvCell(t.id),
+      sanitizeCsvCell(t.date),
+      sanitizeCsvCell(t.title),
+      sanitizeCsvCell(t.type),
+      sanitizeCsvCell(t.category),
       String(t.amount),
-      profile.currency,
-      `"${t.paymentMethod}"`,
-      `"${(t.notes || '').replace(/"/g, '""')}"`,
+      sanitizeCsvCell(profile.currency),
+      sanitizeCsvCell(t.paymentMethod),
+      sanitizeCsvCell(t.notes || ''),
     ]);
 
     const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -163,6 +168,7 @@ export function SettingsPage() {
                 <input
                   id="profile-name"
                   type="text"
+                  maxLength={MAX_NAME_LENGTH}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className={inputClass}

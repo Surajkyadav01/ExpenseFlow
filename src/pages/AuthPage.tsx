@@ -13,6 +13,11 @@ import {
 import React, { useState } from 'react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
+import {
+  MAX_NAME_LENGTH,
+  MIN_SIGNUP_PASSWORD_LENGTH,
+  isValidEmail,
+} from '../utils/security';
 
 interface AuthPageProps {
   recoveryMode?: boolean;
@@ -42,8 +47,8 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
     setSuccessMsg(null);
 
     if (recoveryMode) {
-      if (password.length < 6) {
-        setErrorMsg('New password must be at least 6 characters.');
+      if (password.length < MIN_SIGNUP_PASSWORD_LENGTH) {
+        setErrorMsg(`New password must be at least ${MIN_SIGNUP_PASSWORD_LENGTH} characters.`);
         return;
       }
       if (password !== confirmPassword) {
@@ -63,7 +68,7 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
     }
 
     if (mode === 'forgot') {
-      if (!email.trim() || !email.includes('@')) {
+      if (!isValidEmail(email)) {
         setErrorMsg('Please enter your registered email address.');
         return;
       }
@@ -74,7 +79,7 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
           setErrorMsg(res.error);
         } else {
           setSuccessMsg(
-            'Password reset link sent! Check your email inbox and follow the link to set a new password.'
+            'If an account exists for that email, a password reset link has been sent. Please check your inbox.'
           );
         }
       } finally {
@@ -83,16 +88,23 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
       return;
     }
 
-    if (mode === 'signup' && fullName.trim().length < 2) {
-      setErrorMsg('Please enter your full name (at least 2 characters).');
-      return;
+    if (mode === 'signup') {
+      const trimmedName = fullName.trim();
+      if (trimmedName.length < 2 || trimmedName.length > MAX_NAME_LENGTH) {
+        setErrorMsg(`Please enter your full name (2 to ${MAX_NAME_LENGTH} characters).`);
+        return;
+      }
     }
-    if (!email.trim() || !email.includes('@')) {
+    if (!isValidEmail(email)) {
       setErrorMsg('Please enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (mode === 'signup' && password.length < MIN_SIGNUP_PASSWORD_LENGTH) {
+      setErrorMsg(`Password must be at least ${MIN_SIGNUP_PASSWORD_LENGTH} characters.`);
+      return;
+    }
+    if (mode === 'login' && !password) {
+      setErrorMsg('Please enter your password.');
       return;
     }
 
@@ -253,7 +265,7 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
                       id="recovery-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
-                      placeholder="At least 6 characters"
+                      placeholder={`At least ${MIN_SIGNUP_PASSWORD_LENGTH} characters`}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className={`${inputClass} pr-11`}
@@ -317,6 +329,7 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
                         type="text"
                         autoComplete="name"
                         placeholder="Aarav Kapoor"
+                        maxLength={MAX_NAME_LENGTH}
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         className={inputClass}
@@ -381,7 +394,11 @@ export function AuthPage({ recoveryMode = false }: AuthPageProps) {
                         id="auth-password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                        placeholder="At least 6 characters"
+                        placeholder={
+                          mode === 'signup'
+                            ? `At least ${MIN_SIGNUP_PASSWORD_LENGTH} characters`
+                            : 'Enter your password'
+                        }
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         className={`${inputClass} pr-11`}

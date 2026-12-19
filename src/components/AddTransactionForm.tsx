@@ -10,6 +10,12 @@ import {
   PAYMENT_METHODS,
 } from '../utils/categories';
 import { formatCurrency, toLocalDateTimeInputValue } from '../utils/formatters';
+import {
+  MAX_AMOUNT,
+  MAX_NOTES_LENGTH,
+  MAX_TITLE_LENGTH,
+  isFinitePositiveAmount,
+} from '../utils/security';
 
 interface AddTransactionFormProps {
   initialTransaction?: Transaction | null;
@@ -159,21 +165,23 @@ export function AddTransactionForm({
 
   const validate = (): boolean => {
     const nextErrors: FormErrors = {};
-    const parsedAmount = Number(amount);
+    const parsedAmount = Math.round(Number(amount) * 100) / 100;
 
-    if (!amount.trim() || Number.isNaN(parsedAmount) || parsedAmount <= 0) {
-      nextErrors.amount = 'Enter a valid amount greater than zero.';
+    if (!amount.trim() || !isFinitePositiveAmount(parsedAmount)) {
+      nextErrors.amount = `Enter a valid amount between 0.01 and ${MAX_AMOUNT.toLocaleString()}.`;
     }
     if (!title.trim()) {
       nextErrors.title = 'Transaction title is required.';
     } else if (title.trim().length < 2) {
       nextErrors.title = 'Title must be at least 2 characters.';
+    } else if (title.trim().length > MAX_TITLE_LENGTH) {
+      nextErrors.title = `Title must be ${MAX_TITLE_LENGTH} characters or less.`;
     }
     if (!category) {
       nextErrors.category = 'Please select a category.';
     }
-    if (!date) {
-      nextErrors.date = 'Date and time are required.';
+    if (!date || Number.isNaN(new Date(date).getTime())) {
+      nextErrors.date = 'Please enter a valid date and time.';
     }
 
     setErrors(nextErrors);
@@ -327,6 +335,7 @@ export function AddTransactionForm({
             inputMode="decimal"
             step="0.01"
             min="0.01"
+            max={MAX_AMOUNT}
             placeholder="0.00"
             value={amount}
             onChange={(e) => {
@@ -371,6 +380,7 @@ export function AddTransactionForm({
         <input
           id="tx-title"
           type="text"
+          maxLength={MAX_TITLE_LENGTH}
           placeholder={
             type === 'income'
               ? 'e.g. Monthly Salary, Freelance Project'
@@ -469,6 +479,7 @@ export function AddTransactionForm({
         <textarea
           id="tx-notes"
           rows={2}
+          maxLength={MAX_NOTES_LENGTH}
           placeholder="Add any reference details or receipt note..."
           value={notes}
           onChange={(e) => setNotes(e.target.value)}

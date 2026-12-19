@@ -2,6 +2,7 @@ import { getCurrentMonthKey } from '../services/financeService';
 import { Budget, Transaction, UserProfile } from '../types/finance';
 import { CURRENCIES, getCategoryMeta } from './categories';
 import { formatCurrency } from './formatters';
+import { isSafeHexColor } from './security';
 
 export interface ReportCategoryRow {
   category: string;
@@ -194,7 +195,7 @@ export function buildPrintableReportHtml(
           .map(
             (row) => `
             <tr>
-              <td><span class="cat-dot" style="background:${escapeHtml(row.color)}"></span>${escapeHtml(row.category)}</td>
+              <td><span class="cat-dot" style="background:${isSafeHexColor(row.color)}"></span>${escapeHtml(row.category)}</td>
               <td class="num">${row.count}</td>
               <td class="num">${row.percentage}%</td>
               <td class="num pos">+${escapeHtml(formatCurrency(row.amount, currency))}</td>
@@ -213,7 +214,7 @@ export function buildPrintableReportHtml(
                 : '—';
             return `
             <tr>
-              <td><span class="cat-dot" style="background:${escapeHtml(row.color)}"></span>${escapeHtml(row.category)}</td>
+              <td><span class="cat-dot" style="background:${isSafeHexColor(row.color)}"></span>${escapeHtml(row.category)}</td>
               <td class="num">${row.count}</td>
               <td class="num">${row.percentage}%</td>
               <td class="num muted">${budgetText}</td>
@@ -255,6 +256,7 @@ export function buildPrintableReportHtml(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none';" />
   <title>ExpenseFlow Monthly Report — ${monthLabel}</title>
   <style>
     @page { size: A4; margin: 14mm; }

@@ -14,6 +14,12 @@ import {
   UserProfile,
 } from '../types/finance';
 import { formatCurrency } from '../utils/formatters';
+import {
+  isFinitePositiveAmount,
+  isValidCategoryForType,
+  isValidPaymentMethod,
+  isValidTransactionType,
+} from '../utils/security';
 import { useAuth } from './AuthContext';
 
 interface ToastMessage {
@@ -118,7 +124,26 @@ function readRecurringRules(userId: string): RecurringRule[] {
     const raw = localStorage.getItem(getRecurringKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RecurringRule[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is RecurringRule => {
+      if (!item || typeof item !== 'object') return false;
+      const r = item as Partial<RecurringRule>;
+      return (
+        typeof r.id === 'string' &&
+        isValidTransactionType(r.type) &&
+        typeof r.title === 'string' &&
+        r.title.trim().length > 0 &&
+        isFinitePositiveAmount(Number(r.amount)) &&
+        isValidCategoryForType(r.type, r.category) &&
+        isValidPaymentMethod(r.paymentMethod) &&
+        typeof r.dayOfMonth === 'number' &&
+        Number.isInteger(r.dayOfMonth) &&
+        r.dayOfMonth >= 1 &&
+        r.dayOfMonth <= 31 &&
+        typeof r.lastAppliedMonth === 'string' &&
+        typeof r.active === 'boolean'
+      );
+    });
   } catch {
     return [];
   }
@@ -532,16 +557,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
         if (
           updates.name !== undefined ||
-          updates.email !== undefined ||
           updates.currency !== undefined
         ) {
           await financeService.updateProfile(user, {
             name: nextProfile.name,
-            email: nextProfile.email || user.email || '',
             currency: nextProfile.currency,
           });
           setProfile({
             ...nextProfile,
+            email: user.email || nextProfile.email,
             notifications: getStoredNotificationPrefs(user.id),
           });
         }

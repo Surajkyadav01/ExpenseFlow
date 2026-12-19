@@ -11,6 +11,19 @@ import {
   TransactionType,
   UserProfile,
 } from '../types/finance';
+import {
+  MAX_NAME_LENGTH,
+  MAX_NOTES_LENGTH,
+  MAX_TITLE_LENGTH,
+  getSafeErrorMessage,
+  isFinitePositiveAmount,
+  isValidCategoryForType,
+  isValidCurrency,
+  isValidExpenseCategory,
+  isValidIsoDate,
+  isValidPaymentMethod,
+  isValidTransactionType,
+} from '../utils/security';
 
 interface ProfileRow {
   id: string;
@@ -45,13 +58,45 @@ const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
   largeTransactions: true,
 };
 
-const VALID_CURRENCIES: CurrencyCode[] = ['INR', 'USD', 'EUR', 'GBP'];
-
 function normalizeCurrency(val?: string | null): CurrencyCode {
-  if (val && VALID_CURRENCIES.includes(val as CurrencyCode)) {
-    return val as CurrencyCode;
+  return isValidCurrency(val) ? val : 'INR';
+}
+
+function validateTransactionInput(tx: Omit<Transaction, 'id'>): Omit<Transaction, 'id'> {
+  if (!isValidTransactionType(tx.type)) {
+    throw new Error('Invalid transaction type.');
   }
-  return 'INR';
+  const title = typeof tx.title === 'string' ? tx.title.trim() : '';
+  if (title.length < 2 || title.length > MAX_TITLE_LENGTH) {
+    throw new Error(`Title must be between 2 and ${MAX_TITLE_LENGTH} characters.`);
+  }
+  const amount = Math.round(Number(tx.amount) * 100) / 100;
+  if (!isFinitePositiveAmount(amount)) {
+    throw new Error('Enter a valid positive amount.');
+  }
+  if (!isValidCategoryForType(tx.type, tx.category)) {
+    throw new Error('Please select a valid category.');
+  }
+  if (!isValidPaymentMethod(tx.paymentMethod)) {
+    throw new Error('Please select a valid payment method.');
+  }
+  if (!isValidIsoDate(tx.date)) {
+    throw new Error('Please provide a valid date and time.');
+  }
+  const notes =
+    typeof tx.notes === 'string' && tx.notes.trim()
+      ? tx.notes.trim().slice(0, MAX_NOTES_LENGTH)
+      : undefined;
+
+  return {
+    type: tx.type,
+    title,
+    amount,
+    category: tx.category,
+    paymentMethod: tx.paymentMethod,
+    date: new Date(tx.date).toISOString(),
+    notes,
+  };
 }
 
 export function getCurrentMonthKey(): string {
@@ -64,7 +109,24 @@ export function getStoredNotificationPrefs(userId: string): NotificationPreferen
   try {
     const raw = localStorage.getItem(`expenseflow_notif_prefs_${userId}`);
     if (!raw) return { ...DEFAULT_NOTIFICATIONS };
-    return { ...DEFAULT_NOTIFICATIONS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<NotificationPreferences> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_NOTIFICATIONS };
+    }
+    return {
+      budgetAlerts:
+        typeof parsed.budgetAlerts === 'boolean'
+          ? parsed.budgetAlerts
+          : DEFAULT_NOTIFICATIONS.budgetAlerts,
+      weeklySummary:
+        typeof parsed.weeklySummary === 'boolean'
+          ? parsed.weeklySummary
+          : DEFAULT_NOTIFICATIONS.weeklySummary,
+      largeTransactions:
+        typeof parsed.largeTransactions === 'boolean'
+          ? parsed.largeTransactions
+          : DEFAULT_NOTIFICATIONS.largeTransactions,
+    };
   } catch {
     return { ...DEFAULT_NOTIFICATIONS };
   }
@@ -82,23 +144,27 @@ export function saveStoredNotificationPrefs(
 }
 
 function mapTransactionRow(row: TransactionRow): Transaction {
+  const parsedAmount = Number(row.amount);
   return {
     id: row.id,
-    type: row.type,
-    title: row.title,
-    amount: Number(row.amount),
+    type: isValidTransactionType(row.type) ? row.type : 'expense',
+    title: typeof row.title === 'string' ? row.title : 'Untitled',
+    amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
     category: row.category,
-    paymentMethod: row.payment_method,
+    paymentMethod: isValidPaymentMethod(row.payment_method)
+      ? row.payment_method
+      : 'UPI',
     date: row.transaction_date,
     notes: row.notes ?? undefined,
   };
 }
 
 function mapBudgetRow(row: BudgetRow): Budget {
+  const parsedLimit = Number(row.monthly_limit);
   return {
     id: row.id,
     category: row.category,
-    limit: Number(row.monthly_limit),
+    limit: Number.isFinite(parsedLimit) && parsedLimit >= 0 ? parsedLimit : 0,
     month: row.month,
   };
 }
@@ -112,7 +178,7 @@ export const financeService = {
       .maybeSingle<ProfileRow>();
 
     if (error) {
-      throw new Error(`Failed to load profile: ${error.message}`);
+      throw new Error(getSafeErrorMessage(error, 'Failed to load profile. Please try again.'));
     }
 
     const fallbackName =
@@ -123,7 +189,7 @@ export const financeService = {
 
     return {
       name: data?.full_name?.trim() || fallbackName,
-      email: data?.email || user.email || '',
+      email: user.email || data?.email || '',
       currency: normalizeCurrency(data?.currency),
       notifications: getStoredNotificationPrefs(user.id),
     };
@@ -131,17 +197,23 @@ export const financeService = {
 
   async updateProfile(
     user: User,
-    updates: { name: string; email: string; currency: CurrencyCode }
+    updates: { name: string; currency: CurrencyCode }
   ): Promise<void> {
+    const cleanName = typeof updates.name === 'string' ? updates.name.trim() : '';
+    if (!cleanName || cleanName.length > MAX_NAME_LENGTH) {
+      throw new Error(`Full name must be between 1 and ${MAX_NAME_LENGTH} characters.`);
+    }
+    const currency = normalizeCurrency(updates.currency);
+
     const { error } = await supabase.from('profiles').upsert({
       id: user.id,
-      full_name: updates.name,
-      email: updates.email,
-      currency: updates.currency,
+      full_name: cleanName,
+      email: user.email || '',
+      currency,
     });
 
     if (error) {
-      throw new Error(`Failed to update profile: ${error.message}`);
+      throw new Error(getSafeErrorMessage(error, 'Failed to update profile. Please try again.'));
     }
   },
 
@@ -155,7 +227,9 @@ export const financeService = {
       .order('transaction_date', { ascending: false });
 
     if (error) {
-      throw new Error(`Failed to load transactions: ${error.message}`);
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to load transactions. Please try again.')
+      );
     }
 
     return ((data as TransactionRow[]) || []).map(mapTransactionRow);
@@ -165,17 +239,18 @@ export const financeService = {
     userId: string,
     tx: Omit<Transaction, 'id'>
   ): Promise<Transaction> {
+    const clean = validateTransactionInput(tx);
     const { data, error } = await supabase
       .from('transactions')
       .insert({
         user_id: userId,
-        type: tx.type,
-        title: tx.title,
-        amount: tx.amount,
-        category: tx.category,
-        payment_method: tx.paymentMethod,
-        transaction_date: tx.date,
-        notes: tx.notes || null,
+        type: clean.type,
+        title: clean.title,
+        amount: clean.amount,
+        category: clean.category,
+        payment_method: clean.paymentMethod,
+        transaction_date: clean.date,
+        notes: clean.notes || null,
       })
       .select(
         'id, user_id, type, title, amount, category, payment_method, transaction_date, notes'
@@ -183,7 +258,9 @@ export const financeService = {
       .single<TransactionRow>();
 
     if (error || !data) {
-      throw new Error(error?.message || 'Failed to create transaction');
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to save transaction. Please try again.')
+      );
     }
 
     return mapTransactionRow(data);
@@ -194,16 +271,20 @@ export const financeService = {
     id: string,
     tx: Omit<Transaction, 'id'>
   ): Promise<Transaction> {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid transaction identifier.');
+    }
+    const clean = validateTransactionInput(tx);
     const { data, error } = await supabase
       .from('transactions')
       .update({
-        type: tx.type,
-        title: tx.title,
-        amount: tx.amount,
-        category: tx.category,
-        payment_method: tx.paymentMethod,
-        transaction_date: tx.date,
-        notes: tx.notes || null,
+        type: clean.type,
+        title: clean.title,
+        amount: clean.amount,
+        category: clean.category,
+        payment_method: clean.paymentMethod,
+        transaction_date: clean.date,
+        notes: clean.notes || null,
       })
       .eq('id', id)
       .eq('user_id', userId)
@@ -213,13 +294,18 @@ export const financeService = {
       .single<TransactionRow>();
 
     if (error || !data) {
-      throw new Error(error?.message || 'Failed to update transaction');
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to update transaction. Please try again.')
+      );
     }
 
     return mapTransactionRow(data);
   },
 
   async deleteTransaction(userId: string, id: string): Promise<void> {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid transaction identifier.');
+    }
     const { error } = await supabase
       .from('transactions')
       .delete()
@@ -227,20 +313,25 @@ export const financeService = {
       .eq('user_id', userId);
 
     if (error) {
-      throw new Error(`Failed to delete transaction: ${error.message}`);
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to delete transaction. Please try again.')
+      );
     }
   },
 
   async fetchBudgets(userId: string, month = getCurrentMonthKey()): Promise<Budget[]> {
+    const validMonth = /^\d{4}-\d{2}$/.test(month) ? month : getCurrentMonthKey();
     const { data, error } = await supabase
       .from('budgets')
       .select('id, user_id, category, monthly_limit, month')
       .eq('user_id', userId)
-      .eq('month', month)
+      .eq('month', validMonth)
       .order('category', { ascending: true });
 
     if (error) {
-      throw new Error(`Failed to load budgets: ${error.message}`);
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to load budgets. Please try again.')
+      );
     }
 
     return ((data as BudgetRow[]) || []).map(mapBudgetRow);
@@ -253,17 +344,28 @@ export const financeService = {
     month: string,
     existingId?: string
   ): Promise<Budget> {
+    if (!isValidExpenseCategory(category)) {
+      throw new Error('Please select a valid expense category.');
+    }
+    const cleanLimit = Math.round(Number(limit) * 100) / 100;
+    if (!isFinitePositiveAmount(cleanLimit)) {
+      throw new Error('Please enter a valid positive budget limit.');
+    }
+    const validMonth = /^\d{4}-\d{2}$/.test(month) ? month : getCurrentMonthKey();
+
     if (existingId) {
       const { data, error } = await supabase
         .from('budgets')
-        .update({ category, monthly_limit: limit })
+        .update({ category, monthly_limit: cleanLimit })
         .eq('id', existingId)
         .eq('user_id', userId)
         .select('id, user_id, category, monthly_limit, month')
         .single<BudgetRow>();
 
       if (error || !data) {
-        throw new Error(error?.message || 'Failed to update budget');
+        throw new Error(
+          getSafeErrorMessage(error, 'Failed to update budget. Please try again.')
+        );
       }
       return mapBudgetRow(data);
     }
@@ -273,19 +375,24 @@ export const financeService = {
       .insert({
         user_id: userId,
         category,
-        monthly_limit: limit,
-        month,
+        monthly_limit: cleanLimit,
+        month: validMonth,
       })
       .select('id, user_id, category, monthly_limit, month')
       .single<BudgetRow>();
 
     if (error || !data) {
-      throw new Error(error?.message || 'Failed to create budget');
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to create budget. Please try again.')
+      );
     }
     return mapBudgetRow(data);
   },
 
   async deleteBudget(userId: string, id: string): Promise<void> {
+    if (!id || typeof id !== 'string') {
+      throw new Error('Invalid budget identifier.');
+    }
     const { error } = await supabase
       .from('budgets')
       .delete()
@@ -293,7 +400,9 @@ export const financeService = {
       .eq('user_id', userId);
 
     if (error) {
-      throw new Error(`Failed to delete budget: ${error.message}`);
+      throw new Error(
+        getSafeErrorMessage(error, 'Failed to delete budget. Please try again.')
+      );
     }
   },
 };

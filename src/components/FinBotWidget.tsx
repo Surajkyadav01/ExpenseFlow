@@ -16,6 +16,7 @@ import {
   parseChatTransactionIntent,
 } from '../utils/finbotParser';
 import { formatCurrency } from '../utils/formatters';
+import { MAX_CHAT_MESSAGE_LENGTH } from '../utils/security';
 
 interface ChatMessage {
   id: string;
@@ -102,6 +103,10 @@ export function FinBotWidget() {
   const sendMessage = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || isLoading) return;
+    if (trimmed.length > MAX_CHAT_MESSAGE_LENGTH) {
+      setErrorMessage(`Please keep messages under ${MAX_CHAT_MESSAGE_LENGTH} characters.`);
+      return;
+    }
 
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
@@ -375,6 +380,7 @@ export function FinBotWidget() {
           >
             <input
               type="text"
+              maxLength={MAX_CHAT_MESSAGE_LENGTH}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder='Ask FinBot or type "Add 250 lunch UPI"...'

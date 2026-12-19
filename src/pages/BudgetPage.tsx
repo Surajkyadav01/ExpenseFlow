@@ -8,6 +8,7 @@ import { useFinance } from '../context/FinanceContext';
 import { Budget, ExpenseCategory } from '../types/finance';
 import { CURRENCIES, EXPENSE_CATEGORIES } from '../utils/categories';
 import { formatCurrency } from '../utils/formatters';
+import { MAX_AMOUNT, isFinitePositiveAmount } from '../utils/security';
 
 export function BudgetPage() {
   const { transactions, budgets, profile, saveBudget, deleteBudget } = useFinance();
@@ -85,9 +86,9 @@ export function BudgetPage() {
   const handleSaveBudget = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
-    const parsed = Number(limitInput);
-    if (!limitInput.trim() || Number.isNaN(parsed) || parsed <= 0) {
-      setFormError('Please enter a budget limit greater than zero.');
+    const parsed = Math.round(Number(limitInput) * 100) / 100;
+    if (!limitInput.trim() || !isFinitePositiveAmount(parsed)) {
+      setFormError(`Please enter a valid limit between 0.01 and ${MAX_AMOUNT.toLocaleString()}.`);
       return;
     }
     setIsSaving(true);
@@ -292,6 +293,7 @@ export function BudgetPage() {
                 type="number"
                 inputMode="decimal"
                 min="1"
+                max={MAX_AMOUNT}
                 step="100"
                 placeholder="5000"
                 value={limitInput}

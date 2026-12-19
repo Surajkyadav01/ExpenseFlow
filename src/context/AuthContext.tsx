@@ -96,21 +96,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const clearCachedFinanceData = useCallback(() => {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('expenseflow_data_cache_')) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const signOut = useCallback(async (): Promise<AuthResult> => {
     const { error } = await supabase.auth.signOut();
+    clearCachedFinanceData();
     if (error) {
       return { error: error.message };
     }
     setIsPasswordRecovery(false);
     return { error: null };
-  }, []);
+  }, [clearCachedFinanceData]);
 
   const resetPasswordForEmail = useCallback(async (email: string): Promise<AuthResult> => {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: window.location.origin,
     });
     if (error) {
-      return { error: error.message };
+      const lower = error.message.toLowerCase();
+      // Only surface rate-limit or network issues; avoid leaking whether an email exists.
+      if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('network')) {
+        return { error: 'Unable to send reset email right now. Please wait a moment and try again.' };
+      }
+      return { error: null };
     }
     return { error: null };
   }, []);
