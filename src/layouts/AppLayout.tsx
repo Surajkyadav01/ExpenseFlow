@@ -1,5 +1,5 @@
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { AddTransactionForm } from '../components/AddTransactionForm';
 import { FinBotWidget } from '../components/FinBotWidget';
 import { Modal } from '../components/Modal';
@@ -16,8 +16,6 @@ import { BottomNavigation } from './BottomNavigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 
-const SIDEBAR_STORAGE_KEY = 'expenseflow_sidebar_open';
-
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const {
     isLoadingData,
@@ -29,22 +27,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     closeTransactionModal,
   } = useFinance();
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(SIDEBAR_STORAGE_KEY);
-      return saved === 'false' ? false : true;
-    } catch {
-      return true;
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarOpen));
-    } catch {
-      // ignore storage errors
-    }
-  }, [isSidebarOpen]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
 
   const toggleSidebar = () => setIsSidebarOpen((prev) => !prev);
 

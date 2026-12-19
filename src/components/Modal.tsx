@@ -47,15 +47,15 @@ export function Modal({
 
       {/* Mobile Bottom Sheet / Desktop Modal */}
       <div
-        className={`relative z-10 w-full ${maxWidthClass} max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] shadow-2xl overflow-hidden`}
+        className={`relative z-10 w-full ${maxWidthClass} max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] shadow-2xl overflow-hidden`}
       >
         {/* Mobile Drag Handle */}
-        <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
+        <div className="sm:hidden shrink-0 pt-2.5 pb-1 flex justify-center">
           <span className="w-10 h-1.5 rounded-full bg-neutral-300 dark:bg-neutral-700" />
         </div>
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-neutral-200 dark:border-[#232A26]">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-5 py-4 border-b border-neutral-200 dark:border-[#232A26]">
           <h2
             id="modal-title"
             className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-[#F8FAFC]"
@@ -73,7 +73,7 @@ export function Modal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 p-5 overflow-y-auto">{children}</div>
       </div>
     </div>
   );
