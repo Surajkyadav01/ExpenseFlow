@@ -23,43 +23,61 @@ export function BudgetPage() {
 
   const currentMonthSpentByCategory = useMemo(() => {
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthStartMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const monthEndMs = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999
+    ).getTime();
     const map = new Map<string, number>();
 
     transactions
-      .filter((t) => t.type === 'expense' && new Date(t.date) >= monthStart)
+      .filter((t) => {
+        if (t.type !== 'expense') return false;
+        const ms = new Date(t.date).getTime();
+        return !Number.isNaN(ms) && ms >= monthStartMs && ms <= monthEndMs;
+      })
       .forEach((t) => {
-        map.set(t.category, (map.get(t.category) || 0) + t.amount);
+        const next = Math.round(((map.get(t.category) || 0) + t.amount) * 100) / 100;
+        map.set(t.category, next);
       });
 
     return map;
   }, [transactions]);
 
   const totalBudget = useMemo(
-    () => budgets.reduce((sum, b) => sum + b.limit, 0),
+    () => Math.round(budgets.reduce((sum, b) => sum + b.limit, 0) * 100) / 100,
     [budgets]
   );
 
   // Total spent across budgeted categories vs total monthly spent
   const totalBudgetedSpent = useMemo(
     () =>
-      budgets.reduce(
-        (sum, b) => sum + (currentMonthSpentByCategory.get(b.category) || 0),
-        0
-      ),
+      Math.round(
+        budgets.reduce(
+          (sum, b) => sum + (currentMonthSpentByCategory.get(b.category) || 0),
+          0
+        ) * 100
+      ) / 100,
     [budgets, currentMonthSpentByCategory]
   );
 
   const totalMonthExpenses = useMemo(
     () =>
-      Array.from(currentMonthSpentByCategory.values()).reduce(
-        (sum, val) => sum + val,
-        0
-      ),
+      Math.round(
+        Array.from(currentMonthSpentByCategory.values()).reduce(
+          (sum, val) => sum + val,
+          0
+        ) * 100
+      ) / 100,
     [currentMonthSpentByCategory]
   );
 
-  const remainingTotal = totalBudget - totalBudgetedSpent;
+  const remainingTotal = Math.round((totalBudget - totalBudgetedSpent) * 100) / 100;
   const overallPct = totalBudget > 0 ? (totalBudgetedSpent / totalBudget) * 100 : 0;
   const isOverTotal = remainingTotal < 0;
   const isWarnTotal = !isOverTotal && overallPct >= 75;

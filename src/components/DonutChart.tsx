@@ -260,8 +260,16 @@ export function DonutChart({
                   </div>
                   <div className="flex items-center gap-2 shrink-0 tabular-nums">
                     {totalIncome > 0 && (
-                      <span className="text-xs text-neutral-400 dark:text-neutral-500">
-                        {Math.round((totalBalance / totalIncome) * 100)}% saved
+                      <span
+                        className={`text-xs ${
+                          totalBalance < 0
+                            ? 'text-red-500/90 dark:text-red-400/90'
+                            : 'text-neutral-400 dark:text-neutral-500'
+                        }`}
+                      >
+                        {totalBalance >= 0
+                          ? `${Math.round((totalBalance / totalIncome) * 100)}% saved`
+                          : `${Math.round((Math.abs(totalBalance) / totalIncome) * 100)}% over income`}
                       </span>
                     )}
                     <span

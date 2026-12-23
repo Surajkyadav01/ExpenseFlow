@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 interface ModalProps {
   isOpen: boolean;
@@ -16,16 +16,26 @@ export function Modal({
   children,
   maxWidthClass = 'sm:max-w-lg',
 }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!isOpen) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKey);
     document.body.style.overflow = 'hidden';
+
+    // Focus modal panel for keyboard and screen-reader users
+    panelRef.current?.focus();
+
     return () => {
       document.removeEventListener('keydown', handleKey);
       document.body.style.overflow = '';
+      previouslyFocused?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -47,7 +57,9 @@ export function Modal({
 
       {/* Mobile Bottom Sheet / Desktop Modal */}
       <div
-        className={`relative z-10 w-full ${maxWidthClass} max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] shadow-2xl overflow-hidden`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`relative z-10 w-full ${maxWidthClass} max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141816] border border-neutral-200 dark:border-[#232A26] shadow-2xl overflow-hidden outline-none`}
       >
         {/* Mobile Drag Handle */}
         <div className="sm:hidden shrink-0 pt-2.5 pb-1 flex justify-center">

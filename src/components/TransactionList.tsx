@@ -49,12 +49,12 @@ export function TransactionList({
     const delta = tx.type === 'income' ? tx.amount : -tx.amount;
     if (existing) {
       existing.items.push(tx);
-      existing.netTotal += delta;
+      existing.netTotal = Math.round((existing.netTotal + delta) * 100) / 100;
     } else {
       groups.set(key, {
         label: formatDateGroupLabel(tx.date),
         items: [tx],
-        netTotal: delta,
+        netTotal: Math.round(delta * 100) / 100,
       });
     }
   });
@@ -62,7 +62,8 @@ export function TransactionList({
   return (
     <div className="space-y-6">
       {Array.from(groups.entries()).map(([key, group]) => {
-        const isNetPositive = group.netTotal >= 0;
+        const roundedNet = Math.abs(group.netTotal) < 0.005 ? 0 : group.netTotal;
+        const isNetPositive = roundedNet >= 0;
         const netColor = isNetPositive
           ? 'text-emerald-600 dark:text-[#22C55E]'
           : 'text-red-600 dark:text-[#EF4444]';
@@ -75,7 +76,7 @@ export function TransactionList({
               </h3>
               <span className={`text-xs font-semibold tabular-nums ${netColor}`}>
                 {isNetPositive ? '+' : '-'}
-                {formatCurrency(Math.abs(group.netTotal), currency)}
+                {formatCurrency(Math.abs(roundedNet), currency)}
               </span>
             </div>
 

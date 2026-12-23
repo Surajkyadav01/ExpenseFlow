@@ -23,13 +23,18 @@ export function useDashboardMetrics(
   return useMemo(() => {
     const now = new Date();
     const startOfThisMonthMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const endOfThisMonthMs = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
     const startOfLastMonthMs = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
     const endOfLastMonthMs = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999).getTime();
-    const startOf3MonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime();
     const startOfTwoMonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime();
     const endOfTwoMonthsAgoMs = new Date(now.getFullYear(), now.getMonth() - 1, 0, 23, 59, 59, 999).getTime();
     const startOfPrev3MonthsMs = new Date(now.getFullYear(), now.getMonth() - 5, 1).getTime();
     const endOfPrev3MonthsMs = new Date(now.getFullYear(), now.getMonth() - 2, 0, 23, 59, 59, 999).getTime();
+
+    const roundMoney = (val: number): number => {
+      const r = Math.round(val * 100) / 100;
+      return Object.is(r, -0) ? 0 : r;
+    };
 
     let currentStart = -Infinity;
     let currentEnd = Infinity;
@@ -39,6 +44,7 @@ export function useDashboardMetrics(
 
     if (period === 'this_month') {
       currentStart = startOfThisMonthMs;
+      currentEnd = endOfThisMonthMs;
       prevStart = startOfLastMonthMs;
       prevEnd = endOfLastMonthMs;
       comparisonLabel = 'from last month';
@@ -49,7 +55,8 @@ export function useDashboardMetrics(
       prevEnd = endOfTwoMonthsAgoMs;
       comparisonLabel = 'from prior month';
     } else if (period === 'last_3_months') {
-      currentStart = startOf3MonthsAgoMs;
+      currentStart = startOfTwoMonthsAgoMs;
+      currentEnd = endOfThisMonthMs;
       prevStart = startOfPrev3MonthsMs;
       prevEnd = endOfPrev3MonthsMs;
       comparisonLabel = 'from prior 3 mos';
@@ -85,38 +92,44 @@ export function useDashboardMetrics(
 
     for (const tx of transactions) {
       const time = new Date(tx.date).getTime();
+      if (Number.isNaN(time)) continue;
+      const amount = Number.isFinite(tx.amount) ? tx.amount : 0;
       const isIncome = tx.type === 'income';
 
       if (time >= currentStart && time <= currentEnd) {
         currentTxsWithTime.push({ tx, time });
         if (isIncome) {
-          totalIncome += tx.amount;
-          incomeMap.set(tx.category, (incomeMap.get(tx.category) || 0) + tx.amount);
+          totalIncome += amount;
+          incomeMap.set(tx.category, (incomeMap.get(tx.category) || 0) + amount);
         } else {
-          totalExpense += tx.amount;
-          expenseMap.set(tx.category, (expenseMap.get(tx.category) || 0) + tx.amount);
+          totalExpense += amount;
+          expenseMap.set(tx.category, (expenseMap.get(tx.category) || 0) + amount);
         }
       }
 
       if (period !== 'all_time' && time >= prevStart && time <= prevEnd) {
         prevCount += 1;
-        if (isIncome) prevIncome += tx.amount;
-        else prevExpense += tx.amount;
+        if (isIncome) prevIncome += amount;
+        else prevExpense += amount;
       }
 
       if (time >= sixMonthStartMs && time <= sixMonthEndMs) {
         for (const bucket of monthBuckets) {
           if (time >= bucket.startMs && time <= bucket.endMs) {
-            if (isIncome) bucket.income += tx.amount;
-            else bucket.expense += tx.amount;
+            if (isIncome) bucket.income += amount;
+            else bucket.expense += amount;
             break;
           }
         }
       }
     }
 
-    const totalBalance = totalIncome - totalExpense;
-    const prevBalance = prevIncome - prevExpense;
+    totalIncome = roundMoney(totalIncome);
+    totalExpense = roundMoney(totalExpense);
+    prevIncome = roundMoney(prevIncome);
+    prevExpense = roundMoney(prevExpense);
+    const totalBalance = roundMoney(totalIncome - totalExpense);
+    const prevBalance = roundMoney(prevIncome - prevExpense);
 
     const calcPctChange = (current: number, previous: number): number | null => {
       if (period === 'all_time' || prevCount === 0) return null;
@@ -129,21 +142,27 @@ export function useDashboardMetrics(
     const expenseChange = calcPctChange(totalExpense, prevExpense);
 
     const expenseBreakdown: CategorySlice[] = Array.from(expenseMap.entries())
-      .map(([category, amount]) => ({
-        category,
-        amount,
-        percentage: totalExpense > 0 ? (amount / totalExpense) * 100 : 0,
-        color: getCategoryMeta(category).color,
-      }))
+      .map(([category, amount]) => {
+        const cleanAmount = roundMoney(amount);
+        return {
+          category,
+          amount: cleanAmount,
+          percentage: totalExpense > 0 ? (cleanAmount / totalExpense) * 100 : 0,
+          color: getCategoryMeta(category).color,
+        };
+      })
       .sort((a, b) => b.amount - a.amount);
 
     const incomeBreakdown: CategorySlice[] = Array.from(incomeMap.entries())
-      .map(([category, amount]) => ({
-        category,
-        amount,
-        percentage: totalIncome > 0 ? (amount / totalIncome) * 100 : 0,
-        color: getCategoryMeta(category).color,
-      }))
+      .map(([category, amount]) => {
+        const cleanAmount = roundMoney(amount);
+        return {
+          category,
+          amount: cleanAmount,
+          percentage: totalIncome > 0 ? (cleanAmount / totalIncome) * 100 : 0,
+          color: getCategoryMeta(category).color,
+        };
+      })
       .sort((a, b) => b.amount - a.amount);
 
     const recentTransactions = currentTxsWithTime
@@ -151,12 +170,16 @@ export function useDashboardMetrics(
       .slice(0, 5)
       .map((item) => item.tx);
 
-    const monthlySeries: MonthlyComparisonPoint[] = monthBuckets.map((b) => ({
-      month: b.month,
-      income: b.income,
-      expense: b.expense,
-      net: b.income - b.expense,
-    }));
+    const monthlySeries: MonthlyComparisonPoint[] = monthBuckets.map((b) => {
+      const income = roundMoney(b.income);
+      const expense = roundMoney(b.expense);
+      return {
+        month: b.month,
+        income,
+        expense,
+        net: roundMoney(income - expense),
+      };
+    });
 
     return {
       totalBalance,

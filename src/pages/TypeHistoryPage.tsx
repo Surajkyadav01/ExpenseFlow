@@ -47,6 +47,15 @@ function filterTransactionsByPeriod(
 
   const now = new Date();
   const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const endOfThisMonth = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    0,
+    23,
+    59,
+    59,
+    999
+  );
   const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const endOfLastMonth = new Date(
     now.getFullYear(),
@@ -61,9 +70,10 @@ function filterTransactionsByPeriod(
 
   return txs.filter((t) => {
     const d = new Date(t.date);
-    if (period === 'this_month') return d >= startOfThisMonth;
+    if (Number.isNaN(d.getTime())) return false;
+    if (period === 'this_month') return d >= startOfThisMonth && d <= endOfThisMonth;
     if (period === 'last_month') return d >= startOfLastMonth && d <= endOfLastMonth;
-    if (period === 'last_3_months') return d >= startOf3MonthsAgo;
+    if (period === 'last_3_months') return d >= startOf3MonthsAgo && d <= endOfThisMonth;
     return true;
   });
 }
@@ -115,24 +125,26 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
 
   // Summary metrics
   const allTimeTotal = useMemo(
-    () => allOfType.reduce((sum, t) => sum + t.amount, 0),
+    () => Math.round(allOfType.reduce((sum, t) => sum + (Number.isFinite(t.amount) ? t.amount : 0), 0) * 100) / 100,
     [allOfType]
   );
 
   const periodTotal = useMemo(
-    () => periodTxs.reduce((sum, t) => sum + t.amount, 0),
+    () => Math.round(periodTxs.reduce((sum, t) => sum + (Number.isFinite(t.amount) ? t.amount : 0), 0) * 100) / 100,
     [periodTxs]
   );
 
-  const averageAmount = periodTxs.length > 0 ? periodTotal / periodTxs.length : 0;
+  const averageAmount =
+    periodTxs.length > 0 ? Math.round((periodTotal / periodTxs.length) * 100) / 100 : 0;
 
   // Category / Source breakdown for selected period
   const breakdown = useMemo(() => {
     const map = new Map<string, { amount: number; count: number }>();
     periodTxs.forEach((t) => {
+      if (!Number.isFinite(t.amount)) return;
       const prev = map.get(t.category) || { amount: 0, count: 0 };
       map.set(t.category, {
-        amount: prev.amount + t.amount,
+        amount: Math.round((prev.amount + t.amount) * 100) / 100,
         count: prev.count + 1,
       });
     });
@@ -166,10 +178,14 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
 
     return [...list].sort((a, b) => {
       if (sortOrder === 'newest') {
-        return new Date(b.date).getTime() - new Date(a.date).getTime();
+        const tb = new Date(b.date).getTime();
+        const ta = new Date(a.date).getTime();
+        return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
       }
       if (sortOrder === 'oldest') {
-        return new Date(a.date).getTime() - new Date(b.date).getTime();
+        const ta = new Date(a.date).getTime();
+        const tb = new Date(b.date).getTime();
+        return (Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb);
       }
       if (sortOrder === 'highest') return b.amount - a.amount;
       return a.amount - b.amount;
@@ -250,7 +266,7 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
               {isIncome ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
             </div>
           </div>
-          <p className={`mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold leading-tight tabular-nums break-words ${accentText}`}>
+          <p className={`mt-1.5 sm:mt-2 text-base sm:text-2xl font-bold leading-tight tabular-nums break-words ${accentText}`}>
             {formatCurrency(periodTotal, profile.currency)}
           </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
@@ -262,7 +278,7 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
           <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
             All-Time {isIncome ? 'Income' : 'Expense'}
           </p>
-          <p className="mt-2 text-lg sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
+          <p className="mt-2 text-base sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
             {formatCurrency(allTimeTotal, profile.currency)}
           </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
@@ -288,7 +304,7 @@ export function TypeHistoryPage({ type }: TypeHistoryPageProps) {
           <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400 truncate">
             Average Per Entry
           </p>
-          <p className="mt-2 text-lg sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
+          <p className="mt-2 text-base sm:text-2xl font-bold leading-tight text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
             {formatCurrency(averageAmount, profile.currency)}
           </p>
           <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400">

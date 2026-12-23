@@ -33,22 +33,22 @@ export function AddTransactionPage() {
           <h2 className="text-base font-semibold text-neutral-900 dark:text-[#F8FAFC] mb-4">
             This Month Snapshot
           </h2>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="col-span-2 sm:col-span-1 p-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E]">
               <p className="text-xs text-neutral-500 dark:text-neutral-400">Balance</p>
-              <p className="mt-1 text-sm sm:text-base font-bold text-neutral-900 dark:text-[#F8FAFC] tabular-nums truncate">
+              <p className="mt-1 text-base sm:text-base font-bold text-neutral-900 dark:text-[#F8FAFC] tabular-nums break-words">
                 {formatCurrency(metrics.totalBalance, profile.currency)}
               </p>
             </div>
             <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E]">
               <p className="text-xs text-neutral-500 dark:text-neutral-400">Income</p>
-              <p className="mt-1 text-sm sm:text-base font-bold text-emerald-600 dark:text-[#22C55E] tabular-nums truncate">
+              <p className="mt-1 text-sm sm:text-base font-bold text-emerald-600 dark:text-[#22C55E] tabular-nums break-words">
                 {formatCurrency(metrics.totalIncome, profile.currency)}
               </p>
             </div>
             <div className="p-3.5 rounded-xl bg-neutral-50 dark:bg-[#1B211E]">
               <p className="text-xs text-neutral-500 dark:text-neutral-400">Expense</p>
-              <p className="mt-1 text-sm sm:text-base font-bold text-red-600 dark:text-[#EF4444] tabular-nums truncate">
+              <p className="mt-1 text-sm sm:text-base font-bold text-red-600 dark:text-[#EF4444] tabular-nums break-words">
                 {formatCurrency(metrics.totalExpense, profile.currency)}
               </p>
             </div>

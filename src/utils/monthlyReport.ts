@@ -97,18 +97,29 @@ export function compileMonthlyReport(
     }
   }
 
+  const roundMoney = (val: number): number => {
+    const r = Math.round(val * 100) / 100;
+    return Object.is(r, -0) ? 0 : r;
+  };
+  totalIncome = roundMoney(totalIncome);
+  totalExpense = roundMoney(totalExpense);
+
   const incomeBreakdown: ReportCategoryRow[] = Array.from(incomeMap.entries())
-    .map(([category, stats]) => ({
-      category,
-      amount: stats.amount,
-      count: stats.count,
-      percentage: totalIncome > 0 ? Math.round((stats.amount / totalIncome) * 100) : 0,
-      color: getCategoryMeta(category).color,
-    }))
+    .map(([category, stats]) => {
+      const amount = roundMoney(stats.amount);
+      return {
+        category,
+        amount,
+        count: stats.count,
+        percentage: totalIncome > 0 ? Math.round((amount / totalIncome) * 100) : 0,
+        color: getCategoryMeta(category).color,
+      };
+    })
     .sort((a, b) => b.amount - a.amount);
 
   const expenseBreakdown: ReportCategoryRow[] = Array.from(expenseMap.entries())
     .map(([category, stats]) => {
+      const amount = roundMoney(stats.amount);
       const matchedBudget = budgets.find(
         (b) =>
           b.category === category &&
@@ -117,15 +128,15 @@ export function compileMonthlyReport(
       const budgetLimit = matchedBudget ? matchedBudget.limit : undefined;
       const budgetUsedPct =
         budgetLimit && budgetLimit > 0
-          ? Math.round((stats.amount / budgetLimit) * 100)
+          ? Math.round((amount / budgetLimit) * 100)
           : undefined;
 
       return {
         category,
-        amount: stats.amount,
+        amount,
         count: stats.count,
         percentage:
-          totalExpense > 0 ? Math.round((stats.amount / totalExpense) * 100) : 0,
+          totalExpense > 0 ? Math.round((amount / totalExpense) * 100) : 0,
         color: getCategoryMeta(category).color,
         budgetLimit,
         budgetUsedPct,
@@ -133,7 +144,7 @@ export function compileMonthlyReport(
     })
     .sort((a, b) => b.amount - a.amount);
 
-  const netBalance = totalIncome - totalExpense;
+  const netBalance = roundMoney(totalIncome - totalExpense);
   const savingsRate =
     totalIncome > 0 ? Math.round((netBalance / totalIncome) * 100) : null;
 

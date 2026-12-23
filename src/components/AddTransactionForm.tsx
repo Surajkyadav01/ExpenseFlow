@@ -1,5 +1,5 @@
 import { Loader2, Repeat, Sparkles } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { getCurrentMonthKey } from '../services/financeService';
 import { Category, PaymentMethod, Transaction, TransactionType } from '../types/finance';
@@ -106,11 +106,14 @@ export function AddTransactionForm({
   const availableCategories =
     type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
-  useEffect(() => {
-    if (!availableCategories.includes(category as never)) {
-      setCategory(availableCategories[0]);
+  const handleTypeChange = (nextType: TransactionType) => {
+    setType(nextType);
+    const nextCategories =
+      nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    if (!nextCategories.includes(category as never)) {
+      setCategory(nextCategories[0]);
     }
-  }, [type, availableCategories, category]);
+  };
 
   const currencySymbol = CURRENCIES[profile.currency]?.symbol || '₹';
 
@@ -211,6 +214,9 @@ export function AddTransactionForm({
           : await addTransaction(payload);
       if (ok) {
         if (!isEditing && isRecurring) {
+          const parsedMonthKey = !Number.isNaN(parsedDate.getTime())
+            ? `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}`
+            : getCurrentMonthKey();
           addRecurringRule({
             type: payload.type,
             title: payload.title,
@@ -219,7 +225,7 @@ export function AddTransactionForm({
             paymentMethod: payload.paymentMethod,
             notes: payload.notes,
             dayOfMonth: parsedDate.getDate(),
-            lastAppliedMonth: getCurrentMonthKey(),
+            lastAppliedMonth: parsedMonthKey,
             active: true,
           });
         }
@@ -283,7 +289,7 @@ export function AddTransactionForm({
         >
           <button
             type="button"
-            onClick={() => setType('expense')}
+            onClick={() => handleTypeChange('expense')}
             className={`min-h-[40px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
               type === 'expense'
                 ? 'bg-red-500 text-white shadow-sm'
@@ -294,7 +300,7 @@ export function AddTransactionForm({
           </button>
           <button
             type="button"
-            onClick={() => setType('income')}
+            onClick={() => handleTypeChange('income')}
             className={`min-h-[40px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
               type === 'income'
                 ? 'bg-emerald-500 text-white shadow-sm'

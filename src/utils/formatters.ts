@@ -22,23 +22,27 @@ export function formatCurrency(
   options?: { compact?: boolean; showDecimals?: boolean }
 ): string {
   const cfg = CURRENCIES[currency] || CURRENCIES.INR;
-  const absAmount = Math.abs(amount);
+  const finite = Number.isFinite(amount) ? amount : 0;
+  const rounded = Math.round(finite * 100) / 100;
+  const normalized = Object.is(rounded, -0) || Math.abs(rounded) < 0.005 ? 0 : rounded;
+  const absAmount = Math.abs(normalized);
   const showDecimals = options?.showDecimals ?? absAmount % 1 !== 0;
 
   if (options?.compact && absAmount >= 100000) {
     if (currency === 'INR') {
-      return `${amount < 0 ? '-' : ''}${cfg.symbol}${(absAmount / 100000).toFixed(1)}L`;
+      return `${normalized < 0 ? '-' : ''}${cfg.symbol}${(absAmount / 100000).toFixed(1)}L`;
     }
-    return `${amount < 0 ? '-' : ''}${cfg.symbol}${(absAmount / 1000).toFixed(1)}k`;
+    return `${normalized < 0 ? '-' : ''}${cfg.symbol}${(absAmount / 1000).toFixed(1)}k`;
   }
 
   const formatted = getNumberFormatter(cfg.locale, showDecimals).format(absAmount);
 
-  return `${amount < 0 ? '-' : ''}${cfg.symbol}${formatted}`;
+  return `${normalized < 0 ? '-' : ''}${cfg.symbol}${formatted}`;
 }
 
 export function formatTime(isoDate: string): string {
   const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -47,6 +51,7 @@ export function formatTime(isoDate: string): string {
 }
 
 export function isSameDay(a: Date, b: Date): boolean {
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return false;
   return (
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
@@ -56,6 +61,7 @@ export function isSameDay(a: Date, b: Date): boolean {
 
 export function formatDateGroupLabel(isoDate: string): string {
   const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return 'Unknown date';
   const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
@@ -73,15 +79,17 @@ export function formatDateGroupLabel(isoDate: string): string {
 export function formatRelativeDateTime(isoDate: string): string {
   const label = formatDateGroupLabel(isoDate);
   const time = formatTime(isoDate);
+  if (time === '—') return label;
   return `${label}, ${time}`;
 }
 
 export function toLocalDateTimeInputValue(isoDate?: string): string {
   const d = isoDate ? new Date(isoDate) : new Date();
+  const safe = Number.isNaN(d.getTime()) ? new Date() : d;
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
+  return `${safe.getFullYear()}-${pad(safe.getMonth() + 1)}-${pad(safe.getDate())}T${pad(
+    safe.getHours()
+  )}:${pad(safe.getMinutes())}`;
 }
 
 export function getGreeting(): string {
@@ -93,6 +101,7 @@ export function getGreeting(): string {
 
 export function getDateKey(isoDate: string): string {
   const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return 'unknown';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

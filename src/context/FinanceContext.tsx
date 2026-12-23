@@ -17,6 +17,9 @@ import { formatCurrency } from '../utils/formatters';
 import {
   isFinitePositiveAmount,
   isValidCategoryForType,
+  isValidCurrency,
+  isValidExpenseCategory,
+  isValidIsoDate,
   isValidPaymentMethod,
   isValidTransactionType,
 } from '../utils/security';
@@ -96,12 +99,67 @@ function readFinanceCache(userId: string): FinanceCachePayload | null {
       !parsed ||
       typeof parsed.month !== 'string' ||
       !parsed.profile ||
+      typeof parsed.profile !== 'object' ||
       !Array.isArray(parsed.transactions) ||
       !Array.isArray(parsed.budgets)
     ) {
       return null;
     }
-    return parsed as FinanceCachePayload;
+
+    const rawProfile = parsed.profile as Partial<UserProfile>;
+    const rawNotifs = rawProfile.notifications;
+    const profile: UserProfile = {
+      name: typeof rawProfile.name === 'string' ? rawProfile.name : '',
+      email: typeof rawProfile.email === 'string' ? rawProfile.email : '',
+      currency: isValidCurrency(rawProfile.currency) ? rawProfile.currency : 'INR',
+      notifications: {
+        budgetAlerts:
+          typeof rawNotifs?.budgetAlerts === 'boolean'
+            ? rawNotifs.budgetAlerts
+            : true,
+        weeklySummary:
+          typeof rawNotifs?.weeklySummary === 'boolean'
+            ? rawNotifs.weeklySummary
+            : true,
+        largeTransactions:
+          typeof rawNotifs?.largeTransactions === 'boolean'
+            ? rawNotifs.largeTransactions
+            : true,
+      },
+    };
+
+    const transactions = parsed.transactions.filter((item): item is Transaction => {
+      if (!item || typeof item !== 'object') return false;
+      const t = item as Partial<Transaction>;
+      return (
+        typeof t.id === 'string' &&
+        typeof t.title === 'string' &&
+        t.title.trim().length > 0 &&
+        isValidTransactionType(t.type) &&
+        isFinitePositiveAmount(Number(t.amount)) &&
+        isValidCategoryForType(t.type, t.category) &&
+        isValidPaymentMethod(t.paymentMethod) &&
+        isValidIsoDate(t.date)
+      );
+    }).map((t) => ({ ...t, amount: Math.round(Number(t.amount) * 100) / 100 }));
+
+    const budgets = parsed.budgets.filter((item): item is Budget => {
+      if (!item || typeof item !== 'object') return false;
+      const b = item as Partial<Budget>;
+      return (
+        typeof b.id === 'string' &&
+        isValidExpenseCategory(b.category) &&
+        isFinitePositiveAmount(Number(b.limit)) &&
+        typeof b.month === 'string'
+      );
+    }).map((b) => ({ ...b, limit: Math.round(Number(b.limit) * 100) / 100 }));
+
+    return {
+      month: parsed.month,
+      profile,
+      transactions,
+      budgets,
+    };
   } catch {
     return null;
   }
@@ -200,6 +258,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setBudgets([]);
       setProfile(EMPTY_PROFILE);
       setRecurringRules([]);
+      setReadNotificationIds([]);
+      setIsTransactionModalOpen(false);
+      setEditingTransaction(null);
+      setIsReportModalOpen(false);
       setDataError(null);
       setIsLoadingData(false);
       return;
@@ -585,18 +647,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const notifications = useMemo<AppNotification[]>(() => {
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const currentExpenses = transactions.filter(
-      (t) => t.type === 'expense' && new Date(t.date) >= monthStart
-    );
+    const monthStartMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const monthEndMs = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999
+    ).getTime();
+    const currentExpenses = transactions.filter((t) => {
+      if (t.type !== 'expense' || !Number.isFinite(t.amount)) return false;
+      const ms = new Date(t.date).getTime();
+      return !Number.isNaN(ms) && ms >= monthStartMs && ms <= monthEndMs;
+    });
 
     const alerts: AppNotification[] = [];
 
     if (profile.notifications.budgetAlerts) {
       budgets.forEach((b) => {
-        const spent = currentExpenses
-          .filter((t) => t.category === b.category)
-          .reduce((sum, t) => sum + t.amount, 0);
+        const spent =
+          Math.round(
+            currentExpenses
+              .filter((t) => t.category === b.category)
+              .reduce((sum, t) => sum + t.amount, 0) * 100
+          ) / 100;
         const pct = b.limit > 0 ? (spent / b.limit) * 100 : 0;
 
         if (pct >= 100) {
@@ -614,11 +690,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           });
         } else if (pct >= 75) {
           const id = `notif_warn_${b.category}`;
+          const remaining = Math.round((b.limit - spent) * 100) / 100;
           alerts.push({
             id,
             title: `${b.category} nearing limit`,
             message: `${Math.round(pct)}% used (${formatCurrency(
-              b.limit - spent,
+              remaining,
               profile.currency
             )} remaining).`,
             timestamp: 'This month',
@@ -629,9 +706,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    const latestTx = [...transactions].sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-    )[0];
+    const latestTx = [...transactions]
+      .filter((t) => !Number.isNaN(new Date(t.date).getTime()))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
 
     if (latestTx) {
       const id = `notif_latest_${latestTx.id}`;
@@ -660,41 +737,75 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setReadNotificationIds(notifications.map((n) => n.id));
   }, [notifications]);
 
+  const contextValue = useMemo<FinanceContextValue>(
+    () => ({
+      transactions,
+      budgets,
+      profile,
+      isLoadingData,
+      dataError,
+      notifications,
+      unreadNotificationCount,
+      toasts,
+      editingTransaction,
+      isTransactionModalOpen,
+      isReportModalOpen,
+      recurringRules,
+      refreshData,
+      openAddTransactionModal,
+      openEditTransactionModal,
+      closeTransactionModal,
+      openReportModal,
+      closeReportModal,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      addRecurringRule,
+      toggleRecurringRule,
+      deleteRecurringRule,
+      saveBudget,
+      deleteBudget,
+      updateProfile,
+      markAllNotificationsRead,
+      dismissToast,
+      showToast,
+    }),
+    [
+      transactions,
+      budgets,
+      profile,
+      isLoadingData,
+      dataError,
+      notifications,
+      unreadNotificationCount,
+      toasts,
+      editingTransaction,
+      isTransactionModalOpen,
+      isReportModalOpen,
+      recurringRules,
+      refreshData,
+      openAddTransactionModal,
+      openEditTransactionModal,
+      closeTransactionModal,
+      openReportModal,
+      closeReportModal,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      addRecurringRule,
+      toggleRecurringRule,
+      deleteRecurringRule,
+      saveBudget,
+      deleteBudget,
+      updateProfile,
+      markAllNotificationsRead,
+      dismissToast,
+      showToast,
+    ]
+  );
+
   return (
-    <FinanceContext.Provider
-      value={{
-        transactions,
-        budgets,
-        profile,
-        isLoadingData,
-        dataError,
-        notifications,
-        unreadNotificationCount,
-        toasts,
-        editingTransaction,
-        isTransactionModalOpen,
-        isReportModalOpen,
-        recurringRules,
-        refreshData,
-        openAddTransactionModal,
-        openEditTransactionModal,
-        closeTransactionModal,
-        openReportModal,
-        closeReportModal,
-        addTransaction,
-        updateTransaction,
-        deleteTransaction,
-        addRecurringRule,
-        toggleRecurringRule,
-        deleteRecurringRule,
-        saveBudget,
-        deleteBudget,
-        updateProfile,
-        markAllNotificationsRead,
-        dismissToast,
-        showToast,
-      }}
-    >
+    <FinanceContext.Provider value={contextValue}>
       {children}
     </FinanceContext.Provider>
   );

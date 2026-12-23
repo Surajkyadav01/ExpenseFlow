@@ -74,17 +74,19 @@ export function TransactionsPage() {
       }
 
       const txDate = new Date(tx.date);
+      const txTime = txDate.getTime();
+      if (dateRange !== 'all' && Number.isNaN(txTime)) return false;
       if (dateRange === 'today' && !isSameDay(txDate, now)) return false;
       if (dateRange === '7d' && txDate < sevenDaysAgo) return false;
       if (dateRange === 'month' && txDate < monthStart) return false;
       if (dateRange === 'custom') {
         if (customStart) {
           const start = new Date(`${customStart}T00:00:00`);
-          if (txDate < start) return false;
+          if (!Number.isNaN(start.getTime()) && txDate < start) return false;
         }
         if (customEnd) {
-          const end = new Date(`${customEnd}T23:59:59`);
-          if (txDate > end) return false;
+          const end = new Date(`${customEnd}T23:59:59.999`);
+          if (!Number.isNaN(end.getTime()) && txDate > end) return false;
         }
       }
 
@@ -93,10 +95,14 @@ export function TransactionsPage() {
 
     return filtered.sort((a, b) => {
       if (sortOrder === 'newest') {
-        return new Date(b.date).getTime() - new Date(a.date).getTime();
+        const tb = new Date(b.date).getTime();
+        const ta = new Date(a.date).getTime();
+        return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
       }
       if (sortOrder === 'oldest') {
-        return new Date(a.date).getTime() - new Date(b.date).getTime();
+        const ta = new Date(a.date).getTime();
+        const tb = new Date(b.date).getTime();
+        return (Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb);
       }
       if (sortOrder === 'highest') {
         return b.amount - a.amount;
@@ -284,21 +290,34 @@ export function TransactionsPage() {
 
       {/* Expandable Filter Panel */}
       {showFilters && (
-        <FilterPanel
-          category={categoryFilter}
-          onCategoryChange={setCategoryFilter}
-          paymentMethod={paymentFilter}
-          onPaymentMethodChange={setPaymentFilter}
-          dateRange={dateRange}
-          onDateRangeChange={setDateRange}
-          customStart={customStart}
-          onCustomStartChange={setCustomStart}
-          customEnd={customEnd}
-          onCustomEndChange={setCustomEnd}
-          sortOrder={sortOrder}
-          onSortOrderChange={setSortOrder}
-          onResetFilters={resetFilters}
-        />
+        <div className="space-y-2">
+          <FilterPanel
+            category={categoryFilter}
+            onCategoryChange={setCategoryFilter}
+            paymentMethod={paymentFilter}
+            onPaymentMethodChange={setPaymentFilter}
+            dateRange={dateRange}
+            onDateRangeChange={setDateRange}
+            customStart={customStart}
+            onCustomStartChange={setCustomStart}
+            customEnd={customEnd}
+            onCustomEndChange={setCustomEnd}
+            sortOrder={sortOrder}
+            onSortOrderChange={setSortOrder}
+            onResetFilters={resetFilters}
+          />
+          {dateRange === 'custom' &&
+            customStart &&
+            customEnd &&
+            customStart > customEnd && (
+              <p
+                role="alert"
+                className="text-xs font-medium text-amber-600 dark:text-amber-400 px-1"
+              >
+                Start date is after the end date. Adjust the custom range to see matching entries.
+              </p>
+            )}
+        </div>
       )}
 
       {/* List or Empty State */}

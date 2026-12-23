@@ -19,7 +19,7 @@ const QUESTION_PATTERN =
   /\?$|^(what|where|which|who|why|how|tell|show|explain|analyze|compare|list)\b|\b(kitna|kitne|kitni|kahan|kaha|kya|kaun|kab|kaise|kyu|kyon|how much|how many|batao|bata do|sabse zyada|top income)\b/i;
 
 const INCOME_SIGNAL_PATTERN =
-  /\b(income|salary|freelance|bonus|refund|cashback|dividend|interest|earned|earn|received|receive|credited|credit|mila|mili|mile|aaya|aayi|kamaya|becha)\b/i;
+  /\b(income|salary|freelance|bonus|refund|cashback|dividend|interest|earned|earn|received|receive|credited|credit(?!\s*card)|mila|mili|mile|aaya|aayi|kamaya|becha)\b/i;
 
 const TRANSACTION_INTENT_PATTERN =
   /\b(add|log|record|save|spent|spend|paid|pay|bought|buy|kharch|kharcha|diya|diye|expense|received|receive|earned|earn|credited|credit|salary|freelance|bonus|refund|cashback|mila|mili|mile|aaya|aayi|income|via|upi|gpay|phonepe|paytm|cash|credit card|debit card|bank transfer)\b/i;
@@ -151,7 +151,7 @@ function extractTitle(
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!cleaned) {
+  if (cleaned.length < 2) {
     return fallbackCategory;
   }
 
